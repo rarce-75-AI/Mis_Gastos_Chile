@@ -480,7 +480,7 @@ function financeForm(type='expense',key=null){
    '<button type="button" data-finance-type="income" onclick="financeSelectType(\'income\')">Ingreso</button>'+
    '<button type="button" data-finance-type="bill" onclick="financeSelectType(\'bill\')">Cuenta</button></div>'+
    '<input type="hidden" id="type" value="'+esc(chosen)+'">'+
-   '<label for="financeScopeField">¿A qué corresponde?</label><select id="financeScopeField" onchange="financeSelectType($(\'type\').value)"><option value="personal">Personal</option><option value="business">Emprendimiento</option></select>'+
+   '<label for="financeScopeField">¿A qué corresponde?</label><select id="financeScopeField" onchange="financeSelectType($(\'type\').value,$(\'cat\').value)"><option value="personal">Personal</option><option value="business">Emprendimiento</option></select>'+
    '<label for="amt">Monto ($)</label><input id="amt" type="number" inputmode="numeric" min="1" step="1" required placeholder="Ejemplo: 48000">'+
    '<label for="cat">Categoría</label><select id="cat"></select>'+
    '<label for="note" id="noteLabel">Comercio o detalle</label><input id="note" maxlength="120" placeholder="Ejemplo: supermercado, sueldo, compañía">'+
@@ -527,7 +527,7 @@ function financeSelectType(kind,existingCategory){
   if(existingCategory&&!names.includes(existingCategory))names.push(existingCategory);
   $('cat').replaceChildren();
   names.forEach(n=>{const op=document.createElement('option');op.value=n;op.textContent=n;$('cat').append(op);});
-  $('cat').value=names.includes(current)?current:kind==='income'?'Sueldo':kind==='bill'?'Luz':'Supermercado';
+  $('cat').value=names.includes(current)?current:kind==='income'?(scope==='business'?'Ventas':'Sueldo'):kind==='bill'?'Luz':scope==='business'?'Materiales':'Supermercado';
   $('billfields').style.display=kind==='bill'?'block':'none';
   $('dateLabel').textContent=kind==='bill'?'Fecha de emisión / registro':'Fecha del movimiento';
   $('noteLabel').textContent=kind==='income'?'¿De dónde recibiste el dinero?':kind==='bill'?'Empresa o servicio':'Comercio o detalle';
@@ -549,7 +549,7 @@ async function financeSave(){
   if(type==='bill'&&old&&paid(old)>amount){
     $('err').textContent='El monto no puede ser menor que los pagos ya registrados.';return;
   }
-  const x={id:old?.id||id(),type,amount,date,due,category:$('cat').value,note:$('note').value.trim(),
+  const x={id:old?.id||id(),type,amount,date,due,scope:$('financeScopeField').value==='business'?'business':'personal',category:$('cat').value,note:$('note').value.trim(),
     payments:type==='bill'&&old?.type==='bill'?(old.payments||[]).map(p=>({...p})):[],
     ...(old?.receipt?{receipt:old.receipt}:{}),...(old?.bankFingerprint?{bankFingerprint:old.bankFingerprint}:{}),...(old?.bankSource?{bankSource:old.bankSource}:{}),
     recurring:type==='bill'&&$('recurring').checked,seriesId:old?.seriesId||old?.id||'', ...(old?.subscriptionId&&type==='bill'?{subscriptionId:old.subscriptionId,subscriptionService:old.subscriptionService,subscriptionPlan:old.subscriptionPlan,subscriptionDay:old.subscriptionDay,subscriptionCustomService:old.subscriptionCustomService,subscriptionCustomPlan:old.subscriptionCustomPlan}:{})};
@@ -562,11 +562,16 @@ async function financeSave(){
     try{await receiptStore(x.id,file);x.receipt={name:file.name,mime:file.type,size:file.size};}
     catch(e){$('err').textContent='El comprobante no se pudo guardar. Libera espacio o retira el adjunto.';return;}
   }
+  const snapshot=db.items.slice();
+  const changedScope=old&&financeItemScope(old)!==financeItemScope(x);
   if(old)db.items[db.items.indexOf(old)]=x;else db.items.push(x);
+  if(changedScope&&x.type==='bill'&&x.seriesId){
+    db.items=db.items.map(entry=>entry!==x&&entry.type==='bill'&&(entry.seriesId||entry.id)===x.seriesId&&owed(entry)>0&&entry.due>=x.due?{...entry,scope:x.scope}:entry);
+  }
   const next=financeFutureBill(x);
-  try{persist();}catch(e){$('err').textContent='No se pudieron guardar los datos. Revisa el almacenamiento disponible.';return;}
+  try{persist();}catch(e){db.items=snapshot;$('err').textContent='No se pudieron guardar los datos. Revisa el almacenamiento disponible.';return;}
   financeCloseWithoutPrompt();render();queueReminderSync();
-  financeNotify(next?'Guardado. Se creó la cuenta pendiente del próximo mes.':'Registro guardado correctamente.');
+  financeNotify(changedScope?'Guardado en '+financeScopeLabel(x)+'.':next?'Guardado. Se creó la cuenta pendiente del próximo mes.':'Registro guardado correctamente en '+financeScopeLabel(x)+'.');
 }
 save=financeSave;
 function financePaymentForm(key,payId=null){
@@ -615,7 +620,7 @@ function financeDetail(key){
   const x=db.items.find(z=>z.id===key);if(!x)return;
   const bill=x.type==='bill';
   modal('<div class="row"><h2>'+esc(x.category)+'</h2><button class="closeX" onclick="dismissSheet()" aria-label="Cerrar">×</button></div>'+
-   '<p class="muted">'+esc(x.note||financeRecordType(x))+'</p>'+
+   '<p class="muted">'+financeScopeLabel(x)+' · '+esc(x.note||financeRecordType(x))+'</p>'+
    '<h2>'+(bill?'Monto de la cuenta: ':'Monto: ')+money(x.amount)+'</h2>'+
    '<p class="muted">'+(bill?'Vence '+financeDateText(x.due)+' · '+state(x):financeDateText(x.date))+'</p>'+
    (bill?'<div class="financeTotals"><span>Abonado: '+money(paid(x))+'</span><strong>Por pagar: '+money(owed(x))+'</strong></div><h2>Pagos de esta cuenta</h2>'+
