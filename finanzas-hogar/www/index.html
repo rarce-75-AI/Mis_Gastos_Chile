@@ -462,7 +462,7 @@ function financeSaveBudget(key){const scope=$('budgetScope').value,month=$('budg
 function financeDeleteBudget(key){if(!confirm('¿Eliminar este presupuesto? Los gastos reales se conservarán.'))return;db.plannedBudgets=(db.plannedBudgets||[]).filter(x=>x.id!==key);persist();financeCloseWithoutPrompt();render();}
 function financeCategoryNames(kind,scope){
  const income=financeIsBusiness(scope)?['Ventas','Servicios','Honorarios','Otros ingresos','Otros']:['Sueldo','Honorarios','Ventas','Otros ingresos','Otros'];
- const expenses=['Luz','Agua','Gas','Internet','Plan celular','Arriendo','Dividendo','Contribuciones','Bencina','Diésel','Parafina','Supermercado','Alimentación','Transporte','Salud','Educación','Crédito','Tarjeta','Mascotas','Veterinaria','Vehículo','Mantención','Combustible','Seguros','Otros'];
+ const expenses=['Luz','Agua','Gas','Internet','Plan celular','Arriendo','Dividendo','Contribuciones','Bencina','Diésel','Parafina','Supermercado','Alimentación','Transporte','Salud','Educación','Crédito','Tarjeta','Mascotas','Veterinaria','Vehículo','Mantención','Combustible','Seguros','Estacionamiento','Autopistas y TAG','Repuestos','Reparaciones','Baño','Ferretería','Suscripciones','Otros'];
  const business=['Materiales','Mercadería','Herramientas','Publicidad','Embalaje','Envíos','Comisiones','Impuestos','Arriendo comercial','Servicios profesionales'];
  const base=kind==='income'?income:financeIsBusiness(scope)?[...business,...expenses]:expenses;
  const custom=(db.customCategories||[]).filter(x=>x.kind===(kind==='income'?'income':'expense')&&x.scope===scope).map(x=>x.name);
@@ -500,7 +500,7 @@ function financeForm(type='expense',key=null){
    '<input type="hidden" id="type" value="'+esc(chosen)+'">'+
    '<label for="financeScopeField">¿A qué corresponde?</label><select id="financeScopeField" onchange="financeSelectType($(\'type\').value,$(\'cat\').value)">'+financeScopeOptions('personal')+'</select>'+
    '<label for="amt">Monto ($)</label><input id="amt" type="number" inputmode="numeric" min="1" step="1" required placeholder="Ejemplo: 48000">'+
-   '<label for="cat">Categoría</label><select id="cat"></select>'+
+   '<label for="cat">Categoría</label><select id="cat"></select><div class="actions"><button type="button" class="btn" onclick="financeQuickCategory(false)">＋ Categoría</button><button type="button" class="btn" onclick="financeQuickCategory(true)">＋ Subcategoría</button></div><label id="financeBulkLabel" class="financeCheck"><input id="financeBulk" type="checkbox"> Reclasificar también movimientos con el mismo comercio o detalle</label>'+
    '<label for="note" id="noteLabel">Comercio o detalle</label><input id="note" maxlength="120" placeholder="Ejemplo: supermercado, sueldo, compañía">'+
    '<label for="date" id="dateLabel">Fecha del movimiento</label><input id="date" type="date" required>'+
    '<div id="billfields"><label for="due">Vence el</label><input id="due" type="date">'+
@@ -534,6 +534,16 @@ function financeForm(type='expense',key=null){
     $('err').textContent='';selectedReceipt=f;$('receiptHelp').textContent='Archivo seleccionado: '+f.name;
   };
   financeModalInitial=JSON.stringify(Array.from($('financeForm').querySelectorAll('input,select,textarea')).filter(n=>n.type!=='file').map(n=>[n.id,n.type==='checkbox'?n.checked:n.value]));
+}
+function financeQuickCategory(child){
+ const scope=$('financeScopeField').value,kind=$('type').value==='income'?'income':'expense',parent=$('cat').value;
+ const raw=prompt(child?'Nombre de subcategoría de '+parent:'Nombre de la nueva categoría');if(raw===null)return;
+ const part=raw.trim();if(!part||part.length>60||part.includes(' / ')){$('err').textContent='Ingresa un nombre válido de hasta 60 caracteres.';return;}
+ const name=child?parent+' / '+part:part;
+ if(name.length>120){$('err').textContent='Nombre demasiado largo.';return;}
+ const existing=financeCategoryNames(kind,scope).find(n=>n.toLowerCase()===name.toLowerCase());
+ if(!existing){const before=(db.customCategories||[]).slice();(db.customCategories||(db.customCategories=[])).push({name,scope,kind});try{persist();}catch(e){db.customCategories=before;$('err').textContent='No se pudo guardar la categoría.';return;}}
+ financeSelectType($('type').value,existing||name);$('err').textContent='';
 }
 function financeFullFields(){$('fullfields').style.display=$('fully').checked?'block':'none';}
 function financeSelectType(kind,existingCategory){
@@ -585,6 +595,11 @@ async function financeSave(){
   if(old)db.items[db.items.indexOf(old)]=x;else db.items.push(x);
   if(changedScope&&x.type==='bill'&&x.seriesId){
     db.items=db.items.map(entry=>entry!==x&&entry.type==='bill'&&(entry.seriesId||entry.id)===x.seriesId&&owed(entry)>0&&entry.due>=x.due?{...entry,scope:x.scope}:entry);
+  }
+  if(old&&$('financeBulk')?.checked&&old.note?.trim()&&financeItemScope(old)===financeItemScope(x)&&old.type===x.type){
+    const normalize=v=>String(v||'').trim().replace(/\s+/g,' ').toLowerCase();
+    const matches=db.items.filter(z=>z!==x&&z.type===x.type&&financeItemScope(z)===financeItemScope(x)&&normalize(z.note)===normalize(old.note)&&z.category!==x.category);
+    if(matches.length&&confirm('¿Cambiar únicamente la categoría de '+matches.length+' movimientos con el mismo detalle?')){const ids=new Set(matches.map(z=>z.id));db.items=db.items.map(z=>ids.has(z.id)?{...z,category:x.category}:z);}
   }
   const next=financeFutureBill(x);
   try{persist();}catch(e){db.items=snapshot;$('err').textContent='No se pudieron guardar los datos. Revisa el almacenamiento disponible.';return;}
@@ -715,6 +730,16 @@ function financeRecent(){
 summary=financeRecent;
 function financeGo(name){tab=name;render();}
 let financeListType='all';
+function financeSubscriptionMovement(x){
+ return x.type==='expense'&&(!!x.subscriptionService||x.category==='Suscripciones'||String(x.category||'').startsWith('Suscripciones / '));
+}
+function financeSubscriptionSummary(arr){
+ const subs=arr.filter(financeSubscriptionMovement),groups=new Map();
+ for(const x of subs){const key=x.subscriptionService|| (String(x.category).includes(' / ')?x.category.split(' / ').slice(1).join(' / '):String(x.note||'Suscripción').replace(/^Abono · /,''));groups.set(key,(groups.get(key)||0)+Number(x.amount||0));}
+ if(!subs.length)return '';
+ const total=subs.reduce((a,x)=>a+Number(x.amount||0),0),fmt=v=>financeAmountsVisible?money(v):'••••••';
+ return '<details class="card"><summary><strong>Suscripciones · '+fmt(total)+'</strong> ('+subs.length+' pagos)</summary><small class="muted">Pagos reales según los filtros seleccionados. No incluye cobros futuros.</small>'+[...groups].sort((a,b)=>b[1]-a[1]).map(([name,v])=>'<div class="row"><span>'+esc(name)+'</span><strong>'+fmt(v)+'</strong></div>').join('')+'</details>';
+}
 function financeHistory(){
   const q=financeListQuery.toLowerCase();
   let arr=db.items.filter(x=>financeScoped(x)&&x.type!=='bill').map(x=>({...x,entryId:x.id}));
@@ -724,17 +749,17 @@ function financeHistory(){
   }
   arr=arr.filter(x=>(!q||(x.category+' '+(x.note||'')+' '+x.amount).toLowerCase().includes(q))&&
     (financeListType==='all'||x.type===financeListType)&&
-    (financeListCategory==='Todas'||x.category===financeListCategory)&&
+    (financeListCategory==='Todas'||(financeListCategory==='Suscripciones'?financeSubscriptionMovement(x):x.category===financeListCategory||String(x.category).startsWith(financeListCategory+' / ')))&&
     (financeListMonth==='Todos'||String(x.date).slice(0,7)===financeListMonth));
   arr.sort((a,b)=>b.date.localeCompare(a.date));
   const page=arr.slice(0,historyLimit);
   return financeScopeBar()+'<section class="card"><h2>Movimientos</h2><label for="financeSearch">Buscar comercio, categoría o monto</label>'+
    '<input id="financeSearch" placeholder="Buscar movimientos..." value="'+esc(financeListQuery)+'" oninput="financeFilterSearch(this.value)">'+
    '<div class="financeFilterRow"><select aria-label="Filtrar categoría" onchange="financeListCategory=this.value;historyLimit=80;render()">'+
-   '<option value="Todas">Todas las categorías</option>'+Array.from(new Set(db.items.map(x=>x.category))).sort().map(c=>'<option value="'+esc(c)+'"'+(financeListCategory===c?' selected':'')+'>'+esc(c)+'</option>').join('')+'</select>'+
+   '<option value="Todas">Todas las categorías</option>'+Array.from(new Set(['Suscripciones',...db.items.filter(financeScoped).flatMap(x=>[x.category,...(String(x.category).includes(' / ')?[x.category.split(' / ')[0]]:[])])])).sort().map(c=>'<option value="'+esc(c)+'"'+(financeListCategory===c?' selected':'')+'>'+esc(c)+'</option>').join('')+'</select>'+
    '<input type="month" aria-label="Filtrar mes" value="'+(financeListMonth==='Todos'?'':financeListMonth)+'" onchange="financeListMonth=this.value||\'Todos\';historyLimit=80;render()"></div>'+
    '<div class="financeMovementTypes" role="group" aria-label="Tipo de movimiento">'+[['all','Todos'],['income','Ingresos'],['expense','Gastos']].map(([v,label])=>'<button type="button" class="btn '+(financeListType===v?'active':'')+'" aria-pressed="'+(financeListType===v)+'" onclick="financeSetListType(\''+v+'\')">'+label+'</button>').join('')+'</div>'+
-   '<small class="muted">'+page.length+' de '+arr.length+' movimientos</small>'+(arr.length?'':'<p class="muted">No hay movimientos para estos filtros.</p>')+
+   financeSubscriptionSummary(arr)+'<small class="muted">'+page.length+' de '+arr.length+' movimientos</small>'+(arr.length?'':'<p class="muted">No hay movimientos para estos filtros.</p>')+
    page.map(x=>'<div class="financeHistoryRow" data-finance-history="'+esc(x.entryId)+'"'+(x.paymentId?' data-finance-payment="'+esc(x.paymentId)+'"':'')+'>'+
      '<div class="line" onclick="'+(x.paymentId?'financeDetail(\''+esc(x.entryId)+'\')':'financeDetail(\''+esc(x.id)+'\')')+'"><div class="ico">'+financeServiceIcon(x.subscriptionService||x.note||'',x.category)+'</div>'+
      '<div class="detail"><strong>'+esc(x.category)+'</strong><small>'+financeScopeLabel(x)+' · '+esc(x.note||'')+' · '+financeDateText(x.date)+'</small></div>'+
