@@ -150,13 +150,13 @@ function bankReview(){
   const rows=items.map((x,i)=>{
     const idx=start+i;
     const options=['expense','income','transfer','skip'].map(v=>'<option value="'+v+'"'+(x.kind===v?' selected':'')+'>'+bankLabels[v]+'</option>').join('');
-    const categories=(x.kind==='income'?['Sueldo','Honorarios','Ventas','Otros']:cats).map(v=>'<option value="'+esc(v)+'"'+(x.category===v?' selected':'')+'>'+esc(v)+'</option>').join('');
+    const names=financeCategoryNames(x.kind,x.scope||'personal');if(!names.includes(x.category))names.push(x.category);const categories=names.map(v=>'<option value="'+esc(v)+'"'+(x.category===v?' selected':'')+'>'+esc(v)+'</option>').join('');
     return '<div class="bankItem '+(x.duplicate?'bankDup':'')+'"><label class="bankChoice"><input aria-label="Importar movimiento" type="checkbox" '+(x.selected?'checked':'')+
       ' onchange="bankSelect('+idx+',this.checked)"> <strong>'+financeDateText(x.date)+'</strong> · <strong>'+
       (x.flow==='credit'?'+':'−')+money(x.amount)+'</strong></label>'+
       '<div>'+esc(x.description)+'</div>'+
       (x.reason?'<small class="muted">'+esc(x.reason)+'</small>':'')+
-      '<div class="bankControls"><select aria-label="Tratamiento" onchange="bankSetKind('+idx+',this.value)">'+options+'</select>'+
+      '<label>Ámbito</label><select aria-label="Emprendimiento" onchange="bankSetScope('+idx+',this.value)">'+financeScopeOptions(x.scope||'personal')+'</select><div class="bankControls"><select aria-label="Tratamiento" onchange="bankSetKind('+idx+',this.value)">'+options+'</select>'+
       '<select aria-label="Categoría" onchange="bankSetCategory('+idx+',this.value)">'+categories+'</select></div></div>';
   }).join('');
   modal('<div class="row"><h2>Revisar cartola</h2><button class="closeX" onclick="financeCloseWithoutPrompt()">×</button></div>'+
@@ -179,6 +179,7 @@ function bankSetKind(idx,value){
   else {x.selected=!x.duplicate;x.category=value==='income'?'Otros':bankCategory(x.description);}
   bankReview();
 }
+function bankSetScope(idx,value){if(bankPreview[idx]){bankPreview[idx].scope=value;bankReview();}}
 function bankSetCategory(idx,value){if(bankPreview[idx]){bankPreview[idx].category=value;bankReview();}}
 function bankSelectPage(value){
   bankPreview.slice(bankPage*bankPageSize,(bankPage+1)*bankPageSize).forEach(x=>{
@@ -196,7 +197,7 @@ function bankImportConfirmed(){
   const additions=[];
   for(const x of included){
     const key=bankKey(x);if(existing.has(key))continue;
-    additions.push({id:id(),type:x.kind,scope:'personal',amount:x.amount,date:x.date,due:'',category:x.category,
+    additions.push({id:id(),type:x.kind,scope:financeIsBusiness(x.scope)?x.scope:'personal',amount:x.amount,date:x.date,due:'',category:x.category,
       note:x.description,payments:[],bankImportKey:key,bankSource:'Cuenta principal'});
     existing.add(key);
   }
