@@ -40,7 +40,7 @@ function subSeries(){
 }
 function subEscape(s){return esc(s);}
 function subManage(){
-  const services=subSeries();
+  const services=subSeries().filter(s=>financeScoped(s.latest));
   modal('<div class="row"><h2>Suscripciones y gastos fijos</h2><button class="closeX" aria-label="Cerrar" onclick="financeCloseWithoutPrompt()">×</button></div>'+
    '<p class="muted">Registra una vez tu plan, el importe real y el día de cobro. Los meses siguientes quedan pendientes hasta registrar el pago.</p>'+
    '<button class="btn primary full" onclick="subForm()">＋ Agregar suscripción</button>'+
@@ -60,6 +60,7 @@ function subForm(key=null){
   const services=Object.keys(subCatalog);
   modal('<form id="subForm" onsubmit="event.preventDefault();subSave()">'+
    '<div class="row"><h2>'+(key?'Editar suscripción':'Nueva suscripción')+'</h2><button type="button" class="closeX" onclick="subManage()">×</button></div>'+
+   '<label for="subScope">Ámbito</label><select id="subScope"><option value="personal">Personal</option><option value="business">Emprendimiento</option></select>'+
    '<label for="subService">Servicio</label><select id="subService" onchange="subUpdatePlans()">'+
      services.map(s=>'<option value="'+subEscape(s)+'"'+(x?.subscriptionService===s?' selected':'')+'>'+subEscape(s)+'</option>').join('')+'</select>'+
    '<label for="subCustomService">Nombre (si elegiste Otro servicio)</label><input id="subCustomService" maxlength="80" placeholder="Nombre del servicio" value="'+subEscape(x?.subscriptionCustomService||'')+'">'+
@@ -71,6 +72,7 @@ function subForm(key=null){
    (!key?'<label for="subFirstMonth">Primer mes a registrar</label><input id="subFirstMonth" type="month" value="'+today().slice(0,7)+'">':'')+
    '<div class="error" id="subError" role="alert"></div><button type="submit" class="btn primary full">'+(key?'Guardar cambios':'Agregar gasto fijo')+'</button></form>');
   $('subForm').dataset.edit=key||'';
+  $('subScope').value=x?financeItemScope(x):financeScope==='business'?'business':'personal';
   subUpdatePlans(x?.subscriptionPlan);
 }
 function subUpdatePlans(existing){
@@ -86,6 +88,7 @@ function subUpdateCustomPlan(){
   $('subCustomPlan').style.display=plan==='Otro plan'||plan==='Personalizado'?'block':'none';
 }
 function subSave(){
+  const scope=$('subScope').value;
   const service=$('subService').value;
   const customService=$('subCustomService').value.trim();
   const selectedPlan=$('subPlan').value;
@@ -101,7 +104,7 @@ function subSave(){
     const series=db.items.filter(x=>x.subscriptionId===key&&x.type==='bill');
     if(!series.length){$('subError').textContent='No se encontró la suscripción.';return;}
     for(const x of series){
-      x.subscriptionService=name;x.subscriptionPlan=plan;x.subscriptionDay=day;
+      x.scope=scope;x.subscriptionService=name;x.subscriptionPlan=plan;x.subscriptionDay=day;
       x.subscriptionCustomService=customService;x.subscriptionCustomPlan=customPlan;
       if(owed(x)>0){
         if(paid(x)>amount){$('subError').textContent='Hay un mes con pagos superiores al nuevo monto. Corrige sus abonos primero.';return;}
@@ -116,10 +119,10 @@ function subSave(){
     }
   }else{
     const first=$('subFirstMonth').value;if(!/^\d{4}-\d{2}$/.test(first)){$('subError').textContent='Selecciona un mes inicial válido.';return;}
-    const duplicate=subSeries().some(s=>s.active&&subNormalize(s.latest.subscriptionService)===subNormalize(name)&&subNormalize(s.latest.subscriptionPlan)===subNormalize(plan));
+    const duplicate=subSeries().some(s=>s.active&&financeItemScope(s.latest)===scope&&subNormalize(s.latest.subscriptionService)===subNormalize(name)&&subNormalize(s.latest.subscriptionPlan)===subNormalize(plan));
     if(duplicate){$('subError').textContent='Ya tienes ese servicio y plan activo. Edítalo en vez de duplicarlo.';return;}
     const keyId=id(),due=subDate(day,first+'-01');
-    db.items.push({id:id(),type:'bill',category:'Otros',amount,date:today(),due,note:name+' · '+plan,payments:[],
+    db.items.push({id:id(),type:'bill',scope,category:'Otros',amount,date:today(),due,note:name+' · '+plan,payments:[],
       recurring:true,seriesId:keyId,subscriptionId:keyId,subscriptionService:name,subscriptionPlan:plan,subscriptionDay:day,
       subscriptionCustomService:customService,subscriptionCustomPlan:customPlan});
   }

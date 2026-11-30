@@ -196,7 +196,7 @@ function bankImportConfirmed(){
   const additions=[];
   for(const x of included){
     const key=bankKey(x);if(existing.has(key))continue;
-    additions.push({id:id(),type:x.kind,amount:x.amount,date:x.date,due:'',category:x.category,
+    additions.push({id:id(),type:x.kind,scope:'personal',amount:x.amount,date:x.date,due:'',category:x.category,
       note:x.description,payments:[],bankImportKey:key,bankSource:'Cuenta principal'});
     existing.add(key);
   }
