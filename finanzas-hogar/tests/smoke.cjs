@@ -218,3 +218,6 @@ check('Cartola coincide con suscripción y se excluye para evitar doble gasto',(
 if(errs.length){console.error(errs.join('\n'));process.exitCode=1}
 
 check('Privacidad y gráfico accesibles',()=>{d.querySelector('[data-tab="estadisticas"]').click();assert(d.querySelector('.expenseDonut'));assert(d.querySelector('header .financePrivacyToggle'));if(w.eval('financeAmountsVisible'))d.querySelector('header .financePrivacyToggle').click();assert(d.querySelector('.expenseDonut').textContent.includes('••••••'));d.querySelector('header .financePrivacyToggle').click();assert(!d.querySelector('.expenseDonut').textContent.includes('••••••'));});
+
+check('Totales no acumulan meses futuros',()=>{const original=w.eval('db.items.slice()');const originalMonth=w.eval('month');try{w.eval("month=new Date(2026,11,1);db.items=[{type:'bill',amount:1000,due:'2026-12-10',payments:[]},{type:'bill',amount:9000,due:'2027-01-10',payments:[]}]");assert.equal(w.eval('totals().pending'),1000);w.eval('month=new Date(2027,0,1)');assert.equal(w.eval('totals().pending'),9000);}finally{w.eval('db').items=original;w.eval('month=new Date('+originalMonth.getTime()+')');}});
+check('Icono suscripción y servicio',()=>{assert(w.financeServiceIcon('Spotify','Otros').includes('#1db954'));assert(w.financeServiceIcon('','Luz').includes('M13 2'));});

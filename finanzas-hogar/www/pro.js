@@ -1,12 +1,13 @@
 /* Native Play entitlement; never unlock from a local flag. */
 let financePro=false,financePrice='',financeReview=false;
-const financeBilling=()=>window.Capacitor?.registerPlugin?.('FinanceBilling');
+const financeBilling=()=>{const cap=window.Capacitor;return cap?.Plugins?.FinanceBilling||(typeof cap?.registerPlugin==='function'?cap.registerPlugin('FinanceBilling'):null);};
+async function financeBillingReady(){for(let i=0;i<20;i++){const b=financeBilling();if(b)return b;await new Promise(r=>setTimeout(r,150));}throw Error('El servicio de compras de Google Play no está disponible en esta instalación. Actualiza desde Play Store.');}
 let financeRefreshPending=null;
 async function financeRefreshPro(){if(financeRefreshPending)return financeRefreshPending;financeRefreshPending=financeRefreshProInternal();try{return await financeRefreshPending;}finally{financeRefreshPending=null;}}
-async function financeRefreshProInternal(){try{const b=financeBilling();if(!b||!window.Capacitor.isNativePlatform())return;const review=await b.reviewStatus();financeReview=review.review===true;if(financeReview){financePro=true;render();return true;}const cached=await b.cachedStatus();financePro=cached.owned===true;render();const r=await b.status();financePro=r.owned===true;financePrice=r.price||'';render();return true;}catch(e){console.warn('Billing unavailable',e);return false;}}
+async function financeRefreshProInternal(){try{if(!window.Capacitor?.isNativePlatform?.())return false;const b=await financeBillingReady();const review=await b.reviewStatus();financeReview=review.review===true;if(financeReview){financePro=true;render();return true;}const cached=await b.cachedStatus();financePro=cached.owned===true;render();const r=await b.status();financePro=r.owned===true;financePrice=r.price||'';render();return true;}catch(e){console.warn('Billing unavailable',e);return false;}}
 function financeProInfo(){modal('<div class="row"><h2>Mis Finanzas PRO</h2><button class="closeX" onclick="dismissSheet()">×</button></div><p>Pago único · Sin publicidad</p><p>Ingresos y gastos ilimitados, importación bancaria, exportación CSV y cuentas ilimitadas.</p><p>'+ (financePro?'PRO activo':esc(financePrice||'Precio disponible en Google Play'))+'</p><button class="btn primary full" onclick="financeBuy()">Desbloquear PRO</button><button class="btn full" onclick="financeRestore()">Restaurar compra</button><details><summary>Acceso de revisión / Reviewer access</summary><label for="reviewCode">Review access code</label><input id="reviewCode" type="password" autocomplete="off"><button class="btn full" onclick="financeActivateReview()">Activate reviewer access</button></details>');}
-async function financeActivateReview(){try{const code=$('reviewCode').value.trim();const r=await financeBilling().review({code});if(r.review!==true)throw Error('Invalid code');financeReview=true;financePro=true;financeCloseWithoutPrompt();render();financeNotify('Acceso de revisión activo.');}catch(e){financeNotify('Código de revisión incorrecto o no disponible.',true);}}
-async function financeBuy(){try{await financeBilling().buy();const ok=await financeRefreshPro();financeNotify(ok&&financePro?'Compra PRO activa.':'Compra pendiente de confirmación. Puedes consultar nuevamente con Restaurar compra.',!financePro);}catch(e){financeNotify('Compra no disponible: '+(e.message||'intenta desde Google Play'),true);}}
+async function financeActivateReview(){try{const code=$('reviewCode').value.trim();const r=await (await financeBillingReady()).review({code});if(r.review!==true)throw Error('Invalid code');financeReview=true;financePro=true;financeCloseWithoutPrompt();render();financeNotify('Acceso de revisión activo.');}catch(e){financeNotify('Código de revisión incorrecto o no disponible.',true);}}
+async function financeBuy(){try{await (await financeBillingReady()).buy();const ok=await financeRefreshPro();financeNotify(ok&&financePro?'Compra PRO activa.':'Compra pendiente de confirmación. Puedes consultar nuevamente con Restaurar compra.',!financePro);}catch(e){financeNotify('Compra no disponible: '+(e.message||'intenta desde Google Play'),true);}}
 async function financeRestore(){const ok=await financeRefreshPro();if(!ok){financeNotify('No se pudo consultar Google Play. Comprueba tu conexión e inténtalo nuevamente.',true);return;}financeNotify(financeReview?'Acceso de revisión activo; no es una compra.':financePro?'Compra PRO restaurada':'No se encontró una compra activa. Comprueba tu cuenta de Google Play.',!financePro);}
 function financeRequirePro(){if(financePro)return true;financeProInfo();return false;}
 const financeMonthlyLimits={income:10,expense:50};
@@ -24,7 +25,7 @@ render();financeRefreshPro();document.addEventListener('visibilitychange',()=>{i
 
 /* Local-only rotating backups. Private app storage; manual export remains available. */
 let localBackupBusy=false;
-const localBackupFS=()=>window.Capacitor?.isNativePlatform?.()?window.Capacitor.registerPlugin('Filesystem'):null;
+const localBackupFS=()=>{const c=window.Capacitor;return c?.isNativePlatform?.()?(c.Plugins?.Filesystem||c.registerPlugin?.('Filesystem')):null;};
 async function financeLocalBackup(force=false){
  const fs=localBackupFS();if(!fs||localBackupBusy)return;
  const stamp=today();if(!force&&localStorage.getItem('financeLastBackup')===stamp)return;

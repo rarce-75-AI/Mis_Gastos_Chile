@@ -46,7 +46,7 @@ function subManage(){
    '<button class="btn primary full" onclick="subForm()">＋ Agregar suscripción</button>'+
    (services.length?services.map(s=>{
       const x=s.latest,ex=s.next;
-      return '<div class="subRow"><div class="row"><strong>'+subEscape(x.subscriptionService||'Suscripción')+'</strong>'+
+      return '<div class="subRow"><div class="row"><strong class="subServiceName">'+financeServiceIcon(x.subscriptionService,x.category)+subEscape(x.subscriptionService||'Suscripción')+'</strong>'+
        '<span class="tag '+(!s.active?'late':'')+'">'+(s.active?'Activa':'Pausada')+'</span></div>'+
        '<small>'+subEscape(x.subscriptionPlan||'Plan')+' · '+money(x.amount)+' al mes</small>'+
        '<small>'+(ex?'Próximo vencimiento pendiente: '+financeDateText(ex.due):'Sin pagos pendientes')+'</small>'+
@@ -136,9 +136,9 @@ function subToggle(key){
 }
 const subBaseAccounts=accounts;
 accounts=function(){
-  return '<section class="card subscriptionCard"><div class="row"><h2>Suscripciones y gastos fijos</h2><button class="btn primary" onclick="subManage()">Administrar</button></div>'+
+  return '<section class="card subscriptionCard"><div class="row"><h2>Suscripciones y gastos fijos</h2><button class="btn primary" onclick="subManage()">⚙ Administrar</button></div>'+
     '<p class="muted">Netflix, Spotify, Max, Disney+, ChatGPT, Amazon Prime, Google One y otras.</p>'+
-    '<button class="btn full" onclick="subForm()">＋ Nueva suscripción</button></section>'+subBaseAccounts();
+    '<button class="btn compactSub" onclick="subForm()">＋ Nueva suscripción</button></section>'+subBaseAccounts();
 };
 const subBaseSettings=settings;
 settings=function(){
