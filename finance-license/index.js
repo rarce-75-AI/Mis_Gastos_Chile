@@ -38,8 +38,9 @@ exports.financeTesterStatus=onRequest({region:"southamerica-west1",secrets:[key]
  const [g,c]=await Promise.all([t.get(ref),t.get(campaign)]);const grant=g.data(),config=c.data();
  if(grant?.enabled!==true||config?.enabled!==true)return 0;
  const until=Math.min(Number(config.endsAt||0),Number(grant.endsAt||config.endsAt||0));
- if(!Number.isSafeInteger(until)||until<=now*1000||grant.device&&grant.device!==device)return 0;
- if(!grant.device)t.update(ref,{device});
+ const reviewer=grant.testerId==="GOOGLE_PLAY_REVIEW";
+ if(!Number.isSafeInteger(until)||until<=now*1000||(!reviewer&&grant.device&&grant.device!==device))return 0;
+ if(!reviewer&&!grant.device)t.update(ref,{device});
  return Math.min(Math.floor(until/1000),now+86400);
  });
  if(exp<=now)return res.json({tester:false});
