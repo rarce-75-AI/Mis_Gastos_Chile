@@ -29,7 +29,7 @@ public class FinanceBilling extends Plugin {
    if(!check.verify(Base64.decode(signature,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING)))return false;
    JSONObject p=new JSONObject(new String(Base64.decode(payload,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING),StandardCharsets.UTF_8));
    long now=System.currentTimeMillis()/1000;
-   if(p.getInt("v")!=1||!SKU.equals(p.getString("sku"))||!getContext().getPackageName().equals(p.getString("pkg"))||p.getLong("exp")<=now||p.getLong("iat")>now+300||p.getLong("exp")-p.getLong("iat")>604800)return false;
+   if(p.has("kind")||!p.has("tokenHash")||p.getInt("v")!=1||!SKU.equals(p.getString("sku"))||!getContext().getPackageName().equals(p.getString("pkg"))||p.getLong("exp")<=now||p.getLong("iat")>now+300||p.getLong("exp")-p.getLong("iat")>604800)return false;
    if(token!=null){StringBuilder hash=new StringBuilder();for(byte x:MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)))hash.append(String.format(Locale.ROOT,"%02x",x&255));if(!hash.toString().equals(p.getString("tokenHash")))return false;}
    return true;
   }catch(Exception e){return false;}
@@ -61,14 +61,37 @@ public class FinanceBilling extends Plugin {
    finally{if(connection!=null)connection.disconnect();}
   });
  }
- private boolean reviewAccess(){return getContext().getSharedPreferences("finance_review",0).getBoolean("enabled",false);}
- @PluginMethod public void review(PluginCall call){
-  String code=call.getString("code","");
-  if(!"KMR-Review-8f3c71d9a6e24b05".equals(code)){call.reject("Código incorrecto");return;}
-  getContext().getSharedPreferences("finance_review",0).edit().putBoolean("enabled",true).apply();
-  JSObject out=new JSObject();out.put("review",true);call.resolve(out);
+ private String testerDevice(){String v=prefs().getString("testerDevice","");if(v.isEmpty()){v=UUID.randomUUID().toString();prefs().edit().putString("testerDevice",v).apply();}return v;}
+ private boolean testerValid(){
+  try{
+   String payload=prefs().getString("testerPayload",""),sig=prefs().getString("testerSignature","");
+   Signature check=Signature.getInstance("SHA256withRSA");
+   check.initVerify(KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(Base64.decode(PUBLIC_KEY,Base64.DEFAULT))));
+   check.update(payload.getBytes(StandardCharsets.UTF_8));
+   if(!check.verify(Base64.decode(sig,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING)))return false;
+   JSONObject p=new JSONObject(new String(Base64.decode(payload,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING),StandardCharsets.UTF_8));
+   long now=System.currentTimeMillis()/1000;
+   return p.getInt("v")==1&&SKU.equals(p.getString("sku"))&&getContext().getPackageName().equals(p.getString("pkg"))&&"tester".equals(p.getString("kind"))&&testerDevice().equals(p.getString("device"))&&p.getLong("exp")>now&&p.getLong("iat")<=now+300&&p.getLong("exp")-p.getLong("iat")<=86400;
+  }catch(Exception e){return false;}
  }
- @PluginMethod public void reviewStatus(PluginCall call){JSObject out=new JSObject();out.put("review",reviewAccess());call.resolve(out);}
+ private void testerResult(PluginCall call){JSObject out=new JSObject();out.put("review",false);out.put("tester",testerValid());call.resolve(out);}
+ @PluginMethod public void review(PluginCall call){String code=call.getString("code","").trim().toLowerCase(Locale.ROOT);if(!code.matches("[a-f0-9]{48}")){call.reject("Código de tester inválido");return;}refreshTester(call,code,true);}
+ @PluginMethod public void reviewStatus(PluginCall call){String code=prefs().getString("testerCode","");if(code.isEmpty()){testerResult(call);return;}refreshTester(call,code,false);}
+ private void refreshTester(PluginCall call,String code,boolean activate){
+  verifier.execute(()->{HttpURLConnection c=null;try{
+   c=(HttpURLConnection)new URL("https://southamerica-west1-kimora-apps.cloudfunctions.net/financeTesterStatus").openConnection();c.setConnectTimeout(10000);c.setReadTimeout(10000);c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
+   try(OutputStream out=c.getOutputStream()){out.write(new JSONObject().put("code",code).put("device",testerDevice()).toString().getBytes(StandardCharsets.UTF_8));}
+   if(c.getResponseCode()!=200)throw new IOException("Servidor no disponible");
+   ByteArrayOutputStream bytes=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] buf=new byte[4096];int n;while((n=in.read(buf))!=-1){bytes.write(buf,0,n);if(bytes.size()>32768)throw new IOException("Respuesta inválida");}}
+   JSONObject result=new JSONObject(bytes.toString("UTF-8"));
+   if(result.optBoolean("tester")){prefs().edit().putString("testerPayload",result.getString("payload")).putString("testerSignature",result.getString("signature")).apply();if(!testerValid())throw new SecurityException("Licencia inválida");prefs().edit().putString("testerCode",code).apply();}
+   else if(!activate){prefs().edit().remove("testerPayload").remove("testerSignature").remove("testerCode").apply();}
+   if(activate&&!result.optBoolean("tester")){call.reject("Código no autorizado o usado en otro dispositivo");return;}
+   testerResult(call);
+  }catch(Exception e){if(activate)call.reject("No se pudo activar el acceso temporal");else testerResult(call);}finally{if(c!=null)c.disconnect();}});
+ }
+ @PluginMethod public void testerCachedStatus(PluginCall call){testerResult(call);}
+ @PluginMethod public void clearTester(PluginCall call){prefs().edit().remove("testerCode").remove("testerPayload").remove("testerSignature").apply();testerResult(call);}
  @Override public void load(){
   client=BillingClient.newBuilder(getContext()).enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build()).setListener((result,purchases)->{
    PluginCall call=pending;pending=null;
