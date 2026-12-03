@@ -34,12 +34,15 @@ public class FinanceNotificationListener extends NotificationListenerService {
   boolean transfer=t.contains("transferencia")||t.contains("transferiste")||t.contains("traspaso");
   Matcher cardMatch=Pattern.compile("(?:terminad[ao]s?\\s+en|\\*{2,}|x{2,})\\s*(\\d{4})(?!\\d)").matcher(t);
   String card=cardMatch.find()?cardMatch.group(1):"";
+  Matcher merchantMatch=Pattern.compile("(?:compra en|pago en|pagaste en|comercio:)\\s+([^\\n$]{2,60})",Pattern.CASE_INSENSITIVE).matcher(raw);
+  String merchant=merchantMatch.find()?merchantMatch.group(1).trim().replaceAll("(?i)\\s+por\\s*$",""):"";
+  if(merchant.matches(".*\\d{5,}.*"))merchant="";
   synchronized(FinanceNotificationListener.class){try{
    JSONArray q=new JSONArray(p.getString("queue","[]"));
    String id=UUID.nameUUIDFromBytes((pkg+"|"+n.getKey()+"|"+n.getPostTime()+"|"+amount).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
    for(int i=0;i<q.length();i++)if(id.equals(q.getJSONObject(i).optString("id")))return;
    if(q.length()>=500)return;
-   q.put(new JSONObject().put("id",id).put("source",source).put("amount",amount).put("type",type).put("time",n.getPostTime()).put("transfer",transfer).put("card",card));
+   q.put(new JSONObject().put("id",id).put("source",source).put("amount",amount).put("type",type).put("time",n.getPostTime()).put("transfer",transfer).put("card",card).put("merchant",merchant));
    p.edit().putString("queue",q.toString()).commit();
   }catch(Exception ignored){}}
  }
