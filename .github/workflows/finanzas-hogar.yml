@@ -91,13 +91,36 @@ jobs:
           s,n=re.subn(r'(<string name="(?:app_name|title_activity_main)">)[^<]*(</string>)',r'\g<1>Mis Finanzas DEV\2',s)
           assert n>=1
           p.write_text(s)
+          import xml.etree.ElementTree as ET
+          p=Path("app/src/main/AndroidManifest.xml")
+          tree=ET.parse(p)
+          ns="{http://schemas.android.com/apk/res/android}"
+          ET.register_namespace("android","http://schemas.android.com/apk/res/android")
+          app=tree.getroot().find("application")
+          app.set(ns+"label","Mis Finanzas DEV")
+          for activity in app.findall("activity"):
+              activity.set(ns+"label","Mis Finanzas DEV")
+          tree.write(p,encoding="utf-8",xml_declaration=True)
           PY
           ./gradlew --no-daemon assembleRelease
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/finanzas-dev.jks" --ks-key-alias finanzas --ks-pass env:FINANZAS_STORE_PASSWORD --key-pass env:FINANZAS_STORE_PASSWORD --out ../Mis-Finanzas-DEV.apk app/build/outputs/apk/release/app-release-unsigned.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose ../Mis-Finanzas-DEV.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging ../Mis-Finanzas-DEV.apk | grep -q "package: name='cl.rarce.finanzashogar.dev'"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging ../Mis-Finanzas-DEV.apk | grep -q "application-label:'Mis Finanzas DEV'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging ../Mis-Finanzas-DEV.apk > ../dev-badging.txt
+          cat ../dev-badging.txt
+          grep -q "package: name='cl.rarce.finanzashogar.dev'" ../dev-badging.txt
+          grep -q "application-label:'Mis Finanzas DEV'" ../dev-badging.txt
+      - name: Guardar APK y AAB como artefactos descargables
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mis-Finanzas-paquetes
+          path: |
+            finanzas-hogar/Mis-Finanzas.apk
+            finanzas-hogar/Mis-Finanzas.aab
+            finanzas-hogar/Mis-Finanzas-DEV.apk
+          if-no-files-found: error
+          retention-days: 14
       - name: Publicar paquetes en Releases
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
