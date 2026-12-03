@@ -11,8 +11,14 @@ public class FinanceNotificationListener extends NotificationListenerService {
   if(!p.getBoolean("enabled",false))return;
   String pkg=n.getPackageName(),source;
   switch(pkg){
-   case "com.mercadopago.wallet": source="Mercado Pago";break;
+   case "com.mercadopago.wallet": case "com.mercadopago.android": source="Mercado Pago";break;
    case "com.google.android.apps.walletnfcrel":source="Google Wallet";break;
+   case "cl.bancoestado.bancoestado":source="BancoEstado";break;
+   case "cl.bancochile.mi_banco":source="Banco de Chile";break;
+   case "cl.santander.smartphone":source="Santander";break;
+   case "cl.bci.app.personas":source="BCI";break;
+   case "cl.bci.mach":source="MACH";break;
+   case "cl.tenpo.tenpoapp":source="Tenpo";break;
    default:return;
   }
   android.os.Bundle b=n.getNotification().extras;if(b==null)return;
@@ -25,12 +31,15 @@ public class FinanceNotificationListener extends NotificationListenerService {
   long amount;try{amount=Long.parseLong(m.group(1).replace(".",""));}catch(Exception e){return;}
   if(amount<=0||m.find())return;
   String type=t.matches("(?s).*(recibiste|abonamos|deposito).*")?"income":"expense";
+  boolean transfer=t.contains("transferencia")||t.contains("transferiste")||t.contains("traspaso");
+  Matcher cardMatch=Pattern.compile("(?:terminad[ao]s?\\s+en|\\*{2,}|x{2,})\\s*(\\d{4})(?!\\d)").matcher(t);
+  String card=cardMatch.find()?cardMatch.group(1):"";
   synchronized(FinanceNotificationListener.class){try{
    JSONArray q=new JSONArray(p.getString("queue","[]"));
    String id=UUID.nameUUIDFromBytes((pkg+"|"+n.getKey()+"|"+n.getPostTime()+"|"+amount).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
    for(int i=0;i<q.length();i++)if(id.equals(q.getJSONObject(i).optString("id")))return;
    if(q.length()>=500)return;
-   q.put(new JSONObject().put("id",id).put("source",source).put("amount",amount).put("type",type).put("time",n.getPostTime()));
+   q.put(new JSONObject().put("id",id).put("source",source).put("amount",amount).put("type",type).put("time",n.getPostTime()).put("transfer",transfer).put("card",card));
    p.edit().putString("queue",q.toString()).commit();
   }catch(Exception ignored){}}
  }
