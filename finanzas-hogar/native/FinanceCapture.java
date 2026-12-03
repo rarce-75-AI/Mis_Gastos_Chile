@@ -15,8 +15,8 @@ public class FinanceCapture extends Plugin {
  @PluginMethod public void voice(PluginCall call){
   Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
   i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"es-CL");
-  i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
+  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,call.getString("language","es-CL"));
+  i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,false);
   try{startActivityForResult(call,i,"voiceResult");}catch(Exception e){call.reject("Reconocimiento de voz no disponible");}
  }
  @ActivityCallback private void voiceResult(PluginCall call,ActivityResult result){

@@ -21,6 +21,12 @@ check('Opciones de recibos y formulario',()=>{w.openEntryForm('expense');assert(
 check('Filtro de categorías para ingresos',()=>{w.openEntryForm('income');assert.equal(d.querySelector('#cat').value,'Sueldo');assert(!d.querySelector('#billfields').offsetParent||d.querySelector('#billfields').style.display==='none');w.dismissSheet();});
 check('Exportar desde Ajustes',()=>{d.querySelector('[data-tab="ajustes"]').click();assert(d.querySelector('#app').textContent.includes('Exportar para Excel'));assert(d.querySelector('#app').textContent.includes('Copias de seguridad'));});
 check('Se conserva el icono en el proyecto',()=>{assert(fs.existsSync('assets/icon.svg'));assert(fs.existsSync('scripts/generate_icons.py'));});
+
+check('OCR no confunde encabezado TOTAL con precio unitario',()=>{
+ assert.equal(w.captureAmount('DESCRIPCION TOTAL\n6990\nMONTO NETO 29555\nIVA 5615\nTOTAL $ 35.170'),35170);
+ assert.equal(w.captureAmount('TOTAL\n6990'),0);
+ assert.equal(w.captureDate('Fecha: 28 de Noviembre de 2026'),'2026-11-28');
+});
 check('Recordatorios 5, 3, 1 y día del vencimiento',()=>{
   const due=new Date();due.setDate(due.getDate()+12);
   const date=[due.getFullYear(),String(due.getMonth()+1).padStart(2,'0'),String(due.getDate()).padStart(2,'0')].join('-');
