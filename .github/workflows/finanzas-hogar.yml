@@ -71,6 +71,32 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging Mis-Finanzas.apk | grep -q "targetSdkVersion:'36'"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump resources Mis-Finanzas.apk | grep -E 'mipmap/mis_finanzas_launcher|drawable/mis_finanzas_foreground' | head -20
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump resources Mis-Finanzas.apk | grep -q 'mipmap/mis_finanzas_launcher'
+      - name: Generar APK DEV independiente con firma persistente
+        if: env.FINANZAS_KEYSTORE_B64 != ''
+        run: |
+          set -eu
+          trap 'rm -f "$RUNNER_TEMP/finanzas-dev.jks"' EXIT
+          printf '%s' "$FINANZAS_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/finanzas-dev.jks"
+          cd android
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("app/build.gradle")
+          s=p.read_text()
+          s,n=re.subn(r'(applicationId\s*(?:=\s*)?["\'])cl\.rarce\.finanzashogar(["\'])',r'\g<1>cl.rarce.finanzashogar.dev\2',s)
+          assert n==1
+          p.write_text(s)
+          p=Path("app/src/main/res/values/strings.xml")
+          s=p.read_text()
+          s,n=re.subn(r'(<string name="(?:app_name|title_activity_main)">)[^<]*(</string>)',r'\g<1>Mis Finanzas DEV\2',s)
+          assert n>=1
+          p.write_text(s)
+          PY
+          ./gradlew --no-daemon assembleRelease
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks "$RUNNER_TEMP/finanzas-dev.jks" --ks-key-alias finanzas --ks-pass env:FINANZAS_STORE_PASSWORD --key-pass env:FINANZAS_STORE_PASSWORD --out ../Mis-Finanzas-DEV.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose ../Mis-Finanzas-DEV.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging ../Mis-Finanzas-DEV.apk | grep -q "package: name='cl.rarce.finanzashogar.dev'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging ../Mis-Finanzas-DEV.apk | grep -q "application-label:'Mis Finanzas DEV'"
       - name: Publicar paquetes en Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -81,7 +107,8 @@ jobs:
           if [ -n "$FINANZAS_KEYSTORE_B64" ]; then
             test -s Mis-Finanzas.aab
             NOTE="$NOTE APK y AAB firmados con la misma clave. Pendiente de pruebas en dispositivo y revisión de Google Play."
-            set -- "$@" Mis-Finanzas.aab
+            test -s Mis-Finanzas-DEV.apk
+            set -- "$@" Mis-Finanzas.aab Mis-Finanzas-DEV.apk
           fi
           sha256sum "$@" > SHA256SUMS.txt
           gh release create "$TAG" "$@" SHA256SUMS.txt --title "Mis Finanzas $TAG" --notes "$NOTE" --prerelease --target "$GITHUB_SHA"
