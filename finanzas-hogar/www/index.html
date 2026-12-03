@@ -856,7 +856,7 @@ financeExpandRecurring();
 render();
 </script><script src="./statement-xlsx.js"></script><script src="./bank-import.js"></script><script src="./subscriptions.js"></script><script>
 /* Theme preference is independent of financial data and PRO. */
-function financeThemeApply(){let light=false;try{light=localStorage.getItem('financeTheme')==='light';}catch(e){}document.documentElement.classList.toggle('finance-light',light);const b=document.querySelector('[data-theme-toggle]');if(b){b.textContent=light?'☾ Tema oscuro':'☀ Tema claro';b.setAttribute('aria-label',light?'Activar tema oscuro':'Activar tema claro');}}
+function financeThemeApply(){let light=false;try{light=localStorage.getItem('financeTheme')==='light';}catch(e){}document.documentElement.classList.toggle('finance-light',light);const b=document.querySelector('[data-theme-toggle]');if(b){b.innerHTML=light?'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20.9 13.4A9 9 0 0 1 10.6 3.1 9 9 0 1 0 20.9 13.4Z"/></svg>':'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>';b.setAttribute('aria-label',light?'Activar tema oscuro':'Activar tema claro');}}
 function financeToggleTheme(){try{localStorage.setItem('financeTheme',document.documentElement.classList.contains('finance-light')?'dark':'light');}catch(e){}financeThemeApply();}
 const themeStyle=document.createElement('style');themeStyle.textContent=`
 html.finance-light{color-scheme:light;--bg:#f1f5f4;--card:#fff;--line:#d6e2df;--mint:#365e89;--muted:#526477;--red:#b42336}
@@ -884,14 +884,13 @@ const themeRender=render;render=function(){themeRender();const h=document.queryS
 
 
 /* Privacy on home: mask monetary amounts, including charts and recent movements. */
-let financeAmountsVisible=false;
+let financeAmountsVisible=true;
 
 const financePrivacySummary=summary;
 summary=function(){const html=financePrivacySummary();return financeAmountsVisible?html:html.replace(/(?:\$|USD |EUR |CLP )\s*-?[\d.]+/g,'••••••');};
 function financeToggleAmounts(){financeAmountsVisible=!financeAmountsVisible;render();}
 const financePrivacyRender=render;
-render=function(){financePrivacyRender();const card=document.querySelector('header');if(!card)return;card.querySelector('.financePrivacyToggle')?.remove();const b=document.createElement('button');b.type='button';b.className='financePrivacyToggle';b.setAttribute('aria-label',financeAmountsVisible?'Ocultar montos':'Mostrar montos');b.setAttribute('aria-pressed',String(financeAmountsVisible));b.innerHTML='<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'+(!financeAmountsVisible?'<path d="M3 3l18 18"/>':'')+'</svg>';b.insertAdjacentText('beforeend',financeAmountsVisible?'Ocultar montos':'Mostrar montos');b.onclick=financeToggleAmounts;card.appendChild(b);};
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&financeAmountsVisible){financeAmountsVisible=false;render();}});
+render=function(){financePrivacyRender();const card=document.querySelector('.balance');if(!card)return;const label=card.querySelector('small');if(!label)return;const row=document.createElement('div');row.className='financeBalanceHeading';label.before(row);row.appendChild(label);const b=document.createElement('button');b.type='button';b.className='financeBalanceEye';b.setAttribute('aria-label',financeAmountsVisible?'Ocultar montos':'Mostrar montos');b.setAttribute('aria-pressed',String(!financeAmountsVisible));b.innerHTML='<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'+(!financeAmountsVisible?'<path d="M3 3l18 18"/>':'')+'</svg>';b.onclick=financeToggleAmounts;row.appendChild(b);};
 render();
 
 </script><style>
@@ -1013,4 +1012,4 @@ const dailyBaseSummary=summary;summary=function(){return dailyBaseSummary().repl
 const dailyBaseReview=notificationReview;notificationReview=function(i){dailyBaseReview(i);const x=notificationRows[i];if(!x||x.type!=='expense'||x.transfer)return;const candidates=db.items.filter(b=>b.type==='bill'&&owed(b)===x.amount);if(!candidates.length)return;const el=document.createElement('div');el.innerHTML='<h3>Posibles cuentas pagadas</h3><p>Coincidencia por monto. Confirma la cuenta correcta.</p>'+candidates.map(b=>'<button class="btn full" onclick="capturePayBill('+i+','+esc(JSON.stringify(b.id))+')">'+esc(b.category+' · '+(b.note||'')+' · '+financeScopeName(financeItemScope(b))+' · '+b.due)+'</button>').join('');$('sheet').append(el)};
 async function capturePayBill(i,key){const x=notificationRows[i],b=db.items.find(z=>z.id===key);if(!x||!b||b.type!=='bill'||owed(b)!==x.amount||!confirm('¿Confirmas que este cargo paga esta cuenta? No se creará otro gasto.'))return;const pid='notification-'+x.id;if(!(b.payments||[]).some(p=>p.id===pid)){b.payments=b.payments||[];b.payments.push({id:pid,date:iso(new Date(x.time)),amount:x.amount,method:'Cargo detectado'});persist()}await notificationBridge().acknowledge({id:x.id});queueReminderSync();render();notificationInbox()}
 render();
-</script></body></html>
+</script><style>html header{grid-template-columns:minmax(0,1fr) 44px auto!important;align-items:center!important}html header [data-theme-toggle]{grid-column:2!important;grid-row:1!important;width:44px!important;height:44px!important;display:grid!important;place-items:center;padding:0!important;background:transparent!important;color:inherit!important}html header [data-pro]{grid-column:3!important;grid-row:1!important;width:auto!important;padding:8px 12px!important;min-height:36px!important}.financeBalanceHeading{display:flex;align-items:center;justify-content:space-between;gap:8px}.financeBalanceEye{display:grid;place-items:center;width:48px;height:48px;flex:0 0 48px;padding:0;background:transparent;color:var(--mint)}html.finance-light .financeBalanceEye{color:inherit}</style></body></html>
