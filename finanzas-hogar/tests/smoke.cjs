@@ -21,7 +21,7 @@ check('Opciones de recibos y formulario',()=>{w.openEntryForm('expense');assert(
 check('Filtro de categorías para ingresos',()=>{w.openEntryForm('income');assert.equal(d.querySelector('#cat').value,'Sueldo');assert(!d.querySelector('#billfields').offsetParent||d.querySelector('#billfields').style.display==='none');w.dismissSheet();});
 check('Exportar desde Ajustes',()=>{d.querySelector('[data-tab="ajustes"]').click();assert(d.querySelector('#app').textContent.includes('Exportar para Excel'));assert(d.querySelector('#app').textContent.includes('Copias de seguridad'));});
 check('Se conserva el icono en el proyecto',()=>{assert(fs.existsSync('assets/icon.svg'));assert(fs.existsSync('scripts/generate_icons.py'));});
-check('Recordatorios 5 y 3 días antes',()=>{
+check('Recordatorios 5, 3, 1 y día del vencimiento',()=>{
   const due=new Date();due.setDate(due.getDate()+12);
   const date=[due.getFullYear(),String(due.getMonth()+1).padStart(2,'0'),String(due.getDate()).padStart(2,'0')].join('-');
   w.openEntryForm('bill');
@@ -30,14 +30,14 @@ check('Recordatorios 5 y 3 días antes',()=>{
   w.save();
   w.eval('remindersEnabled=true');
   const reminders=w.reminderPlan().filter(x=>x.body.includes('35.000'));
-  assert.equal(reminders.length,2);
-  assert.deepEqual(reminders.map(x=>x.extra.days).sort(),[3,5]);
+  assert.equal(reminders.length,4);
+  assert.deepEqual(reminders.map(x=>x.extra.days).sort((a,b)=>a-b),[0,1,3,5]);
   w.eval('remindersEnabled=false');
 });
 check('Panel de notificaciones en ajustes',()=>{
   d.querySelector('[data-tab="ajustes"]').click();
-  assert(d.querySelector('#app').textContent.includes('5 días'));
-  assert(d.querySelector('#app').textContent.includes('3 días'));
+  assert(d.querySelector('#app').textContent.includes('5, 3 y 1 día antes'));
+  assert(d.querySelector('#app').textContent.includes('día del vencimiento'));
   assert(d.querySelector('#app').textContent.includes('Activar recordatorios'));
 });
 
