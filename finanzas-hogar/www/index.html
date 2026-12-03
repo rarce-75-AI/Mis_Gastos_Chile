@@ -327,11 +327,11 @@ function reminderPlan(){
   if(!remindersEnabled)return list;
   for(const x of db.items){
     if(x.type!=='bill'||owed(x)<=0||!x.due)continue;
-    for(const days of [5,3]){
+    for(const days of [5,3,1,0]){
       const at=reminderDate(x.due,days);
       if(!at||at.getTime()<=Date.now())continue;
       list.push({id:reminderId(x.id,days),title:'Cuenta por vencer: '+x.category,
-        body:'Faltan '+days+' días para pagar '+(x.note?x.note+' · ':'')+money(owed(x))+'.',
+        body:(days===0?'Vence hoy: ':'Faltan '+days+' días para pagar ')+(x.note?x.note+' · ':'')+money(owed(x))+'.',
         schedule:{at},channelId:'cuentas-vencimiento',extra:{source:'finanzas-cuentas',accountId:x.id,days}});
     }
   }
@@ -374,7 +374,7 @@ async function setReminders(enabled){
   render();
 }
 function reminderSettings(){
-  return '<section class="card"><h2>🔔 Avisos de cuentas por vencer</h2><p class="muted">Recibe un aviso 5 días y otro 3 días antes del vencimiento de tus cuentas pendientes, aunque no tengas la aplicación abierta.</p>'
+  return '<section class="card"><h2>🔔 Avisos de cuentas por vencer</h2><p class="muted">Recibe avisos 5, 3 y 1 día antes y el día del vencimiento de tus cuentas pendientes, aunque no tengas la aplicación abierta.</p>'
    +'<button class="btn '+(remindersEnabled?'':'primary')+' full" onclick="setReminders('+(!remindersEnabled)+')">'+(remindersEnabled?'Desactivar recordatorios':'Activar recordatorios')+'</button>'
    +'<small class="muted" style="display:block;margin-top:10px">'+(remindersEnabled?'Recordatorios activados. Se actualizarán al registrar pagos o cambiar vencimientos.':'Debes autorizar las notificaciones de Android para recibirlos.')+'</small></section>';
 }
@@ -992,5 +992,18 @@ function smartDashboard(){if(carryPeriod()!==today().slice(0,7))return '';const 
 function smartAlertsOpen(){modal('<h2>Patrones de gastos</h2><p>Estimaciones según el historial registrado; no confirman suscripciones.</p>'+(smartSignals().map(a=>'<section class="card"><strong>'+esc(a.name)+'</strong><p>'+esc(financeAmountsVisible?a.detail:a.detail.replace(/\$[\d.]+/g,'••••••'))+'</p><small>'+(financeAmountsVisible?money(a.amount):'••••••')+'</small></section>').join('')||'<p>Aún no hay historial suficiente para detectar patrones.</p>')+'<button class="btn full" onclick="dismissSheet()">Cerrar</button>')}
 const smartBaseSummary=summary;summary=function(){return smartBaseSummary()+smartDashboard()+'<button class="btn full" onclick="smartAlertsOpen()">Gastos recurrentes y variaciones</button>'};
 const smartBaseSettings=settings;settings=function(){return smartBaseSettings()+'<section class="card"><h2>Categorías aprendidas</h2><p>'+((db.smartRules||[]).length)+' reglas locales</p><button class="btn full" onclick="if(confirm(\'¿Borrar las reglas aprendidas? Los movimientos se conservan.\')){db.smartRules=[];persist();render()}">Borrar reglas aprendidas</button></section>'};
+render();
+</script><script>
+const captureBridge=()=>window.Capacitor?.Plugins?.FinanceCapture;
+function captureAmount(text,voice=false){const t=String(text).toLowerCase();const labeled=[...t.matchAll(/(?:total\s*(?:a pagar)?|monto\s*(?:pagado|transferido)?|importe)\s*[:$ ]*\s*(\d{1,3}(?:\.\d{3})+|\d+)(?![\d.,])/g)].map(m=>Number(m[1].replace(/\./g,'')));if(labeled.length&&new Set(labeled).size===1)return labeled[0];if(voice){const m=t.match(/\b(\d+(?:[.,]\d+)?)\s*(mil|pesos)\b/);if(m)return Math.round(Number(m[1].replace(',','.'))*(m[2]==='mil'?1000:1));}return 0}
+function captureDate(t){const m=String(t).match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})\b/);if(!m)return '';const d=m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');return Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d?d:''}
+function captureFill(text,voice,file){const type=voice&&/\b(recibi|recibí|ingreso|gané|cobré)\b/i.test(text)?'income':'expense';openEntryForm(type);const amount=captureAmount(text,voice);if(amount>0)$('amt').value=amount;const date=captureDate(text);if(date)$('date').value=date;const note=voice?text.slice(0,180):String(text).split('\n').map(x=>x.trim()).find(x=>x.length>3&&/[a-záéíóú]/i.test(x)&&!/\d{5,}/.test(x))||'';$('note').value=note.slice(0,100);if(file){selectedReceipt=file;const help=$('receiptHelp');if(help)help.textContent='Comprobante seleccionado: '+file.name}const err=$('err');if(err)err.textContent='Revisa monto, fecha, categoría y ámbito antes de guardar.';if(amount&&db.items.some(x=>x.type===type&&x.amount===amount&&x.date===$('date').value))err.textContent+=' Posible movimiento duplicado.'}
+async function captureVoice(){if(!captureBridge())return alert('Disponible en Android');if(!confirm('El reconocimiento de voz usa el servicio de Android, que puede procesar audio en línea según el dispositivo. ¿Continuar?'))return;try{const r=await captureBridge().voice();captureFill(r.text,true,null)}catch(e){alert('No se obtuvo texto de voz. Puedes registrar manualmente.')}}
+function capturePhoto(){if(!captureBridge())return alert('Disponible en Android');modal('<h2>Escanear comprobante</h2><p>Selecciona una fotografía. El reconocimiento se realiza en el teléfono.</p><input type="file" id="captureFile" accept="image/*"><button class="btn primary full" onclick="captureRead()">Reconocer imagen</button><button class="btn full" onclick="dismissSheet()">Cancelar</button>')}
+async function captureRead(){const file=$('captureFile')?.files?.[0];if(!file||file.size>receiptMaxSize)return alert('Selecciona una imagen de hasta 8 MB');try{const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file)});const out=await captureBridge().ocr({data});captureFill(out.text,false,file)}catch(e){alert('No se pudo reconocer la imagen. Intenta con una fotografía más nítida.')}}
+function dailyAttention(){if(carryPeriod()!==today().slice(0,7))return '';const end=new Date();end.setDate(end.getDate()+7);const bills=db.items.filter(x=>financeScoped(x)&&x.type==='bill'&&owed(x)>0&&x.due&&x.due<=iso(end));const overdue=bills.filter(x=>x.due<today());const f=smartForecast(),fmt=n=>financeAmountsVisible?money(n):'••••••';return '<section class="card"><h2>Tu situación de hoy</h2><p>'+bills.length+' cuentas vencidas o por vencer en 7 días · '+fmt(bills.reduce((a,x)=>a+owed(x),0))+'</p><p>'+overdue.length+' vencidas · Disponible diario estimado: '+fmt(f.daily)+'</p><button class="btn full" onclick="captureVoice()">Registrar por voz</button><button class="btn full" onclick="capturePhoto()">Escanear comprobante</button></section>'}
+const dailyBaseSummary=summary;summary=function(){return dailyBaseSummary()+dailyAttention()};
+const dailyBaseReview=notificationReview;notificationReview=function(i){dailyBaseReview(i);const x=notificationRows[i];if(!x||x.type!=='expense'||x.transfer)return;const candidates=db.items.filter(b=>b.type==='bill'&&owed(b)===x.amount);if(!candidates.length)return;const el=document.createElement('div');el.innerHTML='<h3>Posibles cuentas pagadas</h3><p>Coincidencia por monto. Confirma la cuenta correcta.</p>'+candidates.map(b=>'<button class="btn full" onclick="capturePayBill('+i+','+esc(JSON.stringify(b.id))+')">'+esc(b.category+' · '+(b.note||'')+' · '+financeScopeName(financeItemScope(b))+' · '+b.due)+'</button>').join('');$('sheet').append(el)};
+async function capturePayBill(i,key){const x=notificationRows[i],b=db.items.find(z=>z.id===key);if(!x||!b||b.type!=='bill'||owed(b)!==x.amount||!confirm('¿Confirmas que este cargo paga esta cuenta? No se creará otro gasto.'))return;const pid='notification-'+x.id;if(!(b.payments||[]).some(p=>p.id===pid)){b.payments=b.payments||[];b.payments.push({id:pid,date:iso(new Date(x.time)),amount:x.amount,method:'Cargo detectado'});persist()}await notificationBridge().acknowledge({id:x.id});queueReminderSync();render();notificationInbox()}
 render();
 </script></body></html>

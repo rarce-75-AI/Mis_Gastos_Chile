@@ -51,16 +51,16 @@ public class MainActivity extends BridgeActivity {
  private void launchUpdate(com.google.android.play.core.appupdate.AppUpdateInfo info,int mode){try{updates.startUpdateFlowForResult(info,this,com.google.android.play.core.appupdate.AppUpdateOptions.newBuilder(mode).build(),804);}catch(Exception e){android.util.Log.w("FIN_UPDATE","Update unavailable",e);}}
  @Override public void onDestroy(){if(updates!=null)updates.unregisterListener(listener);super.onDestroy();}
 
- @Override public void onCreate(Bundle state){registerPlugin(FinanceBilling.class);registerPlugin(FinanceNotifications.class);super.onCreate(state);updates=com.google.android.play.core.appupdate.AppUpdateManagerFactory.create(this);updates.registerListener(listener);}
+ @Override public void onCreate(Bundle state){registerPlugin(FinanceBilling.class);registerPlugin(FinanceNotifications.class);registerPlugin(FinanceCapture.class);super.onCreate(state);updates=com.google.android.play.core.appupdate.AppUpdateManagerFactory.create(this);updates.registerListener(listener);}
 }
 """)
 with path.open("a") as f:
-    f.write("\ndependencies { implementation 'com.android.billingclient:billing:8.0.0'; implementation 'com.google.android.play:app-update:2.1.0' }\n")
+    f.write("\ndependencies { implementation 'com.google.mlkit:text-recognition:16.0.1'; implementation 'com.android.billingclient:billing:8.0.0'; implementation 'com.google.android.play:app-update:2.1.0' }\n")
 
 manifest = Path("android/app/src/main/AndroidManifest.xml")
 manifest.write_text(re.sub(r'android:allowBackup="[^"]+"', 'android:allowBackup="false"', manifest.read_text()))
 
-for name in ("FinanceNotifications.java", "FinanceNotificationListener.java"):
+for name in ("FinanceNotifications.java", "FinanceNotificationListener.java", "FinanceCapture.java"):
     shutil.copyfile("native/"+name, java_dir/name)
 xml=manifest.read_text()
 assert "</application>" in xml
