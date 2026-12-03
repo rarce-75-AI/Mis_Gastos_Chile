@@ -22,6 +22,7 @@ check('Filtro de categorías para ingresos',()=>{w.openEntryForm('income');asser
 check('Exportar desde Ajustes',()=>{d.querySelector('[data-tab="ajustes"]').click();assert(d.querySelector('#app').textContent.includes('Exportar para Excel'));assert(d.querySelector('#app').textContent.includes('Copias de seguridad'));});
 check('Se conserva el icono en el proyecto',()=>{assert(fs.existsSync('assets/icon.svg'));assert(fs.existsSync('scripts/generate_icons.py'));});
 
+check('Dictado separa monto y detalle',()=>{assert.equal(w.captureAmount('gasté mil quinientos pesos en ferretería',true),1500);assert.equal(w.captureVoiceParts('gasté 1500 en ferretería').note,'ferretería');assert.equal(w.captureAmount('TOTAL $\n35.170'),35170);assert.equal(w.captureAmount('SON: TREINTA Y CINCO MIL CIENTO SETENTA\nFORMA DE PAGO'),35170)});
 check('OCR no confunde encabezado TOTAL con precio unitario',()=>{
  assert.equal(w.captureAmount('DESCRIPCION TOTAL\n6990\nMONTO NETO 29555\nIVA 5615\nTOTAL $ 35.170'),35170);
  assert.equal(w.captureAmount('TOTAL\n6990'),0);
