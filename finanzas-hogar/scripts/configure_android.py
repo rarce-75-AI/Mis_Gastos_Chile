@@ -51,7 +51,7 @@ public class MainActivity extends BridgeActivity {
  private void launchUpdate(com.google.android.play.core.appupdate.AppUpdateInfo info,int mode){try{updates.startUpdateFlowForResult(info,this,com.google.android.play.core.appupdate.AppUpdateOptions.newBuilder(mode).build(),804);}catch(Exception e){android.util.Log.w("FIN_UPDATE","Update unavailable",e);}}
  @Override public void onDestroy(){if(updates!=null)updates.unregisterListener(listener);super.onDestroy();}
 
- @Override public void onCreate(Bundle state){registerPlugin(FinanceBilling.class);super.onCreate(state);updates=com.google.android.play.core.appupdate.AppUpdateManagerFactory.create(this);updates.registerListener(listener);}
+ @Override public void onCreate(Bundle state){registerPlugin(FinanceBilling.class);registerPlugin(FinanceNotifications.class);super.onCreate(state);updates=com.google.android.play.core.appupdate.AppUpdateManagerFactory.create(this);updates.registerListener(listener);}
 }
 """)
 with path.open("a") as f:
@@ -59,3 +59,9 @@ with path.open("a") as f:
 
 manifest = Path("android/app/src/main/AndroidManifest.xml")
 manifest.write_text(re.sub(r'android:allowBackup="[^"]+"', 'android:allowBackup="false"', manifest.read_text()))
+
+for name in ("FinanceNotifications.java", "FinanceNotificationListener.java"):
+    shutil.copyfile("native/"+name, java_dir/name)
+xml=manifest.read_text()
+assert "</application>" in xml
+manifest.write_text(xml.replace("</application>", '<service android:name=".FinanceNotificationListener" android:label="Mis Finanzas: registro de movimientos" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true"><intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter></service></application>'))
