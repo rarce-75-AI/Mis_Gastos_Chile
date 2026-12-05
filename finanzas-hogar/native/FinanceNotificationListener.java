@@ -6,6 +6,12 @@ import java.util.*;
 import java.util.regex.*;
 import org.json.*;
 public class FinanceNotificationListener extends NotificationListenerService {
+ static void status(SharedPreferences p,String reason,String source){
+  p.edit().putString("lastReason",reason).putString("lastSource",source).putLong("lastTime",System.currentTimeMillis()).apply();
+ }
+ @Override public void onListenerConnected(){super.onListenerConnected();getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",true).apply();}
+ @Override public void onListenerDisconnected(){getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",false).apply();super.onListenerDisconnected();}
+ @Override public void onDestroy(){getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",false).apply();super.onDestroy();}
  @Override public void onNotificationPosted(StatusBarNotification n){
   SharedPreferences p=getSharedPreferences("finance_notifications",0);
   if(!p.getBoolean("enabled",false))return;
@@ -13,6 +19,7 @@ public class FinanceNotificationListener extends NotificationListenerService {
   switch(pkg){
    case "com.mercadopago.wallet": case "com.mercadopago.android": source="Mercado Pago";break;
    case "com.google.android.apps.walletnfcrel":source="Google Wallet";break;
+   case "com.samsung.android.spay":source="Samsung Wallet";break;
    case "cl.bancoestado.bancoestado":source="BancoEstado";break;
    case "cl.bancochile.mi_banco":source="Banco de Chile";break;
    case "cl.santander.smartphone":source="Santander";break;
@@ -22,16 +29,17 @@ public class FinanceNotificationListener extends NotificationListenerService {
    default:return;
   }
   android.os.Bundle b=n.getNotification().extras;if(b==null)return;
-  String raw=String.valueOf(b.getCharSequence(Notification.EXTRA_TITLE,""))+" "+String.valueOf(b.getCharSequence(Notification.EXTRA_TEXT,""));
-  String t=java.text.Normalizer.normalize(raw,java.text.Normalizer.Form.NFD).replaceAll("\\p{M}","").toLowerCase(Locale.ROOT);
-  if(t.matches("(?s).*(codigo|clave|otp|verificacion|rechazad|pendiente|intento|promocion|descuento|saldo disponible|usd|eur|us\\$).*"))return;
-  if(!t.matches("(?s).*(debitamos|compra|pagaste|pago realizado|recibiste|abonamos|deposito|transferencia).*"))return;
-  Matcher m=Pattern.compile("(?:clp\\s*\\$?|\\$)\\s*(\\d{1,3}(?:\\.\\d{3})+|\\d+)(?:,00)?(?![\\d.,])").matcher(t);
-  if(!m.find())return;
-  long amount;try{amount=Long.parseLong(m.group(1).replace(".",""));}catch(Exception e){return;}
-  if(amount<=0||m.find())return;
-  String type=t.matches("(?s).*(recibiste|abonamos|deposito).*")?"income":"expense";
-  boolean transfer=t.contains("transferencia")||t.contains("transferiste")||t.contains("traspaso");
+  LinkedHashSet<String> texts=new LinkedHashSet<>();
+  for(String key:new String[]{Notification.EXTRA_TITLE,Notification.EXTRA_BIG_TEXT,Notification.EXTRA_TEXT,Notification.EXTRA_SUMMARY_TEXT}){
+   CharSequence value=b.getCharSequence(key);if(value!=null&&!value.toString().trim().isEmpty())texts.add(value.toString());
+  }
+  CharSequence[] lines=b.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+  if(lines!=null)for(CharSequence line:lines)if(line!=null)texts.add(line.toString());
+  String raw=String.join("\n",texts);
+  FinanceNoticeParser.Result parsed=FinanceNoticeParser.parse(raw,source);
+  if(!"detectada".equals(parsed.reason)){status(p,parsed.reason,source);return;}
+  String t=FinanceNoticeParser.normalize(raw);
+  long amount=parsed.amount;String type=parsed.type;boolean transfer=parsed.transfer;
   Matcher cardMatch=Pattern.compile("(?:terminad[ao]s?\\s+en|\\*{2,}|x{2,})\\s*(\\d{4})(?!\\d)").matcher(t);
   String card=cardMatch.find()?cardMatch.group(1):"";
   Matcher merchantMatch=Pattern.compile("(?:compra en|pago en|pagaste en|comercio:)\\s+([^\\n$]{2,60})",Pattern.CASE_INSENSITIVE).matcher(raw);
@@ -41,9 +49,9 @@ public class FinanceNotificationListener extends NotificationListenerService {
    JSONArray q=new JSONArray(p.getString("queue","[]"));
    String id=UUID.nameUUIDFromBytes((pkg+"|"+n.getKey()+"|"+n.getPostTime()+"|"+amount).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
    for(int i=0;i<q.length();i++)if(id.equals(q.getJSONObject(i).optString("id")))return;
-   if(q.length()>=500)return;
+   if(q.length()>=500){status(p,"bandeja_llena",source);return;}
    q.put(new JSONObject().put("id",id).put("source",source).put("amount",amount).put("type",type).put("time",n.getPostTime()).put("transfer",transfer).put("card",card).put("merchant",merchant));
-   p.edit().putString("queue",q.toString()).commit();
-  }catch(Exception ignored){}}
+   if(p.edit().putString("queue",q.toString()).commit())status(p,"detectada",source);else status(p,"error_guardado",source);
+  }catch(Exception ignored){status(p,"error_guardado",source);}}
  }
 }

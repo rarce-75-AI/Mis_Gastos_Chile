@@ -60,7 +60,7 @@ with path.open("a") as f:
 manifest = Path("android/app/src/main/AndroidManifest.xml")
 manifest.write_text(re.sub(r'android:allowBackup="[^"]+"', 'android:allowBackup="false"', manifest.read_text()))
 
-for name in ("FinanceNotifications.java", "FinanceNotificationListener.java", "FinanceCapture.java"):
+for name in ("FinanceNotifications.java", "FinanceNotificationListener.java", "FinanceNoticeParser.java", "FinanceCapture.java"):
     shutil.copyfile("native/"+name, java_dir/name)
 xml=manifest.read_text()
 assert "</application>" in xml
