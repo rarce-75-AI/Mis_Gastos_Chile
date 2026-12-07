@@ -14,7 +14,8 @@ public final class FinanceNoticeParser {
   if(t.matches("(?s).*(\\botp\\b|\\bcodigo\\b|\\bclave\\b|verificacion|rechazad|denegad|pendiente|intento|promocion|descuento|reembols|devolucion|anulad|\\busd\\b|\\beur\\b|us\\$).*"))return reject("excluida");
   boolean income=t.matches("(?s).*(recibiste|abonamos|deposito recibido|transferencia recibida|abono recibido).*");
   boolean transfer=t.matches("(?s).*(transferencia|transferiste|traspaso).*");
-  boolean purchase=t.matches("(?s).*(debitamos|\\bcompra\\b|pagaste|pago realizado|pago aprobado|pago exitoso|pago con|cargo en|cargo por|\\bpaid\\b|\\bpurchase\\b|\\bpayment\\b|pagado|se ha realizado un cargo).*");
+  boolean purchase=t.matches("(?s).*(debitamos|compraste|\\bcompra\\b|pagaste|pago realizado|pago aprobado|pago exitoso|pago con|cargo en|cargo por|\\bpaid\\b|\\bpurchase\\b|\\bpayment\\b|pagado|se ha realizado un cargo).*");
+  if((source.equals("Google Wallet")||source.equals("Samsung Wallet")) && t.matches("(?s).*\\b(?:debito|credito)\\b.*") && t.matches("(?s).*\\bclp\\s*\\d.*"))purchase=true;
   if(!income&&!purchase&&!transfer)return reject("sin_operacion");
   if(!income&&!purchase&&transfer&&!t.matches("(?s).*(transferiste|transferencia enviada|transferencia realizada|traspaso realizado).*"))return reject("direccion_incierta");
   // Split only at explicitly labeled balance; never count balance as purchase amount.

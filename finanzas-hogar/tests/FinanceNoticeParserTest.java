@@ -14,6 +14,9 @@ public class FinanceNoticeParserTest {
   expect("Saldo disponible $100.000","sin_operacion",0);
   expect("Transferencia $12.000","direccion_incierta",0);
   expect("Compra $12.990,50","sin_monto",0);
-  System.out.println("FinanceNoticeParser: 12 checks passed");
+  expect("Compraste $700 en SABA\nCon tu Débito Banco Falabella.","detectada",700);
+  expect("SABA ESTACIONAMIENTOS\nCLP 700 con Debito Falabella\n••9508","detectada",700);
+  expect("Compra rechazada CLP 700 con débito","excluida",0);
+  System.out.println("FinanceNoticeParser: 15 checks passed");
  }
 }
