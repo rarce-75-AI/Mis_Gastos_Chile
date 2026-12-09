@@ -994,7 +994,12 @@ const carryBaseSettings=settings;settings=function(){return '<section class="car
 render();
 </script><script>
 const notificationBridge=()=>window.Capacitor?.Plugins?.FinanceNotifications;
-let notificationRows=[];
+let notificationRows=[], notificationReviewId='', notificationSaving=false;
+function activeNotificationReview(){return $('overlay').classList.contains('on')&&!!$('notifyType')?notificationReviewId:'';}
+function notificationCategory(merchant){return /farmacia|cruz verde|salcobrand|ahumada/i.test(merchant||'')?'Salud':/saba|estacionam/i.test(merchant||'')?'Estacionamiento':'Otros';}
+function notificationError(message){const el=$('notifyError');if(el)el.textContent=message;else alert(message);}
+function persistNotificationChange(change){const previous=JSON.stringify(db);try{change();const expected=JSON.stringify(db);persist();if(localStorage.getItem(KEY)!==expected)throw Error('No se confirmó la escritura local');}catch(error){db=JSON.parse(previous);throw error;}}
+function notificationSaved(item,warning=''){render();modal('<h2>Movimiento guardado</h2><p>'+esc(item.note||item.category)+' · '+money(item.amount)+'</p><p>El registro quedó almacenado en este dispositivo.</p>'+(warning?'<p class="error">'+esc(warning)+'</p>':'')+'<button class="btn primary full" onclick="dismissSheet()">Aceptar</button><button class="btn full" onclick="detail('+esc(JSON.stringify(item.id))+')">Ver movimiento</button>');}
 function notificationPairs(x){return notificationRows.filter(y=>y.id!==x.id&&y.source!==x.source&&(['Google Wallet','Samsung Wallet'].includes(y.source)||['Google Wallet','Samsung Wallet'].includes(x.source))&&y.amount===x.amount&&y.type===x.type&&!x.transfer&&!y.transfer&&Math.abs(y.time-x.time)<=120000&&(!x.card||!y.card||x.card===y.card))}
 
 async function notificationConfigure(){if(!notificationBridge())return alert('Disponible en Android');if(!confirm('Mis Finanzas necesita acceso a notificaciones. Solo procesa localmente avisos financieros compatibles de Mercado Pago, Google Wallet, Samsung Wallet y bancos seleccionados. No guarda el texto ni códigos de seguridad; puede guardar los últimos cuatro dígitos de la tarjeta. ¿Continuar?'))return;await notificationBridge().configure({enabled:true});await notificationBridge().openSettings();notificationRefresh()}
@@ -1002,9 +1007,30 @@ async function notificationToggle(enabled){await notificationBridge()?.configure
 async function notificationAlertPermission(){const p=notificationsPlugin();if(p)await p.requestPermissions();await notificationRefresh();render()}
 async function notificationDisable(){await notificationBridge()?.configure({enabled:false});alert('Detección desactivada');notificationRefresh()}
 async function notificationInbox(){try{const r=await notificationBridge()?.pending();notificationRows=r?.items||[];modal('<div class="row"><h2>Movimientos detectados</h2><button onclick="dismissSheet()">×</button></div><p>Confirma cada movimiento para evitar duplicados y transferencias propias.</p>'+ (notificationRows.map((x,i)=>'<section class="card"><strong>'+esc(x.source)+' · '+money(x.amount)+'</strong><p>'+esc(new Date(x.time).toLocaleString())+(x.card?' · Tarjeta •••• '+esc(x.card):'')+(x.transfer?' · Posible transferencia propia':'')+(notificationPairs(x).length?' · Posible duplicado Wallet/banco':'')+'</p><button class="btn" onclick="notificationReview('+i+')">Revisar</button> <button class="btn" onclick="notificationDiscard('+i+')">Descartar</button></section>').join('')||'<p>No hay movimientos pendientes.</p>'))}catch(e){alert('No se pudo leer la bandeja')}}
-function notificationReview(i){const x=notificationRows[i];if(!x)return;modal('<h2>Confirmar movimiento</h2><p>'+esc(x.source)+' · '+money(x.amount)+'</p><label>Tipo</label><select id="notifyType"><option value="expense">Gasto</option><option value="income">Ingreso</option></select><label>Ámbito</label><select id="notifyScope">'+financeScopeOptions('personal')+'</select><label>Categoría</label><input id="notifyCat" value="'+( /saba|estacionam/i.test(x.merchant||'')?'Estacionamiento':'Otros')+'"><label>Detalle</label><input id="notifyNote" value="'+esc(x.merchant||x.source)+'"><label><input type="checkbox" id="notifyLearn"> Recordar categoría y ámbito para este comercio</label><button class="btn primary full" onclick="notificationAccept('+i+')">Registrar</button><button class="btn full" onclick="notificationInbox()">Volver</button>');$('notifyType').value=x.type;const rule=smartRule(x);if(rule){$('notifyCat').value=rule.category;if(['personal','business',...financeBusinesses().map(b=>b.id)].includes(rule.scope))$('notifyScope').value=rule.scope}}
-async function notificationAccept(i){const x=notificationRows[i];if(!x)return;const date=iso(new Date(x.time)),type=$('notifyType').value,scope=$('notifyScope').value,category=$('notifyCat').value.trim();if(!category)return alert('Indica una categoría');if(x.transfer&&!confirm('¿Confirmas que NO es una transferencia entre tus propias cuentas? Si es propia, descártala para no alterar el saldo.'))return;const pairs=notificationPairs(x);const pair=pairs.length===1&&confirm('Existe otro aviso de Wallet/banco por el mismo monto en menos de dos minutos. ¿Confirmas que corresponde a la misma compra?')?pairs[0]:null;const key='notification-'+x.id;if(!db.items.some(y=>y.id===key)){if(db.items.some(y=>y.amount===x.amount&&y.date===date&&y.type===type)&&!confirm('Ya existe un movimiento del mismo monto y fecha. ¿Registrar igualmente?'))return;db.items.push({id:key,type,amount:x.amount,date,due:'',scope,category,note:$('notifyNote').value.trim(),payments:[],merchant:x.merchant||''});if($('notifyLearn')?.checked&&x.merchant){db.smartRules=(db.smartRules||[]).filter(r=>r.key!==smartKey(x.merchant,x.type));db.smartRules.push({key:smartKey(x.merchant,x.type),category,scope})}persist()}await notificationBridge().acknowledge({id:x.id});if(pair)await notificationBridge().acknowledge({id:pair.id});render();notificationRefresh();notificationInbox()}
-async function notificationDiscard(i){if(!notificationRows[i])return;await notificationBridge().acknowledge({id:notificationRows[i].id});notificationRefresh();notificationInbox()}
+function notificationReview(i){if(notificationSaving)return;const x=notificationRows[i];if(!x)return;notificationReviewId=x.id;modal('<h2>Confirmar movimiento</h2><p>'+esc(x.source)+' · '+money(x.amount)+'</p><label>Tipo</label><select id="notifyType"><option value="expense">Gasto</option><option value="income">Ingreso</option></select><label>Ámbito</label><select id="notifyScope">'+financeScopeOptions('personal')+'</select><label>Categoría</label><input id="notifyCat" value="'+esc(notificationCategory(x.merchant))+'"><label>Detalle</label><input id="notifyNote" value="'+esc(x.merchant||x.source)+'"><label><input type="checkbox" id="notifyLearn"> Recordar categoría y ámbito para este comercio</label><div class="error" id="notifyError" role="status"></div><button id="notifySave" class="btn primary full" onclick="notificationAccept('+i+')">Guardar movimiento</button><button class="btn full" onclick="notificationInbox()">Volver</button>');$('notifyType').value=x.type;const rule=smartRule(x);if(rule){$('notifyCat').value=rule.category;if(['personal','business',...financeBusinesses().map(b=>b.id)].includes(rule.scope))$('notifyScope').value=rule.scope}}
+async function notificationAccept(i){
+ if(notificationSaving)return;
+ const x=notificationRows.find(row=>row.id===notificationReviewId);
+ if(!x||!activeNotificationReview()){notificationError('El aviso ya no está abierto. Vuelve a Movimientos detectados.');return;}
+ const date=iso(new Date(x.time)),type=$('notifyType').value,scope=$('notifyScope').value,category=$('notifyCat').value.trim(),note=$('notifyNote').value.trim(),learn=$('notifyLearn')?.checked;
+ if(!category||!Number.isSafeInteger(x.amount)||x.amount<=0){notificationError('Revisa la categoría y el monto. El aviso sigue pendiente.');return;}
+ if(x.transfer&&!confirm('¿Confirmas que NO es una transferencia entre tus propias cuentas?'))return;
+ const key='notification-'+x.id, existing=db.items.find(y=>y.id===key);
+ const pairs=notificationPairs(x).filter(y=>!db.items.some(z=>z.id==='notification-'+y.id));
+ const pair=pairs.length===1&&confirm('Existe otro aviso de Wallet/banco por el mismo monto en menos de dos minutos. ¿Confirmas que corresponde a la misma compra?')?pairs[0]:null;
+ if(!existing&&db.items.some(y=>y.amount===x.amount&&y.date===date&&y.type===type)&&!confirm('Ya existe un movimiento del mismo monto y fecha. ¿Registrar igualmente?'))return;
+ notificationSaving=true;const saveButton=$('notifySave');if(saveButton)saveButton.disabled=true;
+ try{
+  const item={...(existing||{}),id:key,type,amount:x.amount,date,due:'',scope,category,note,payments:existing?.payments||[],merchant:x.merchant||'',bankSource:x.source,paymentMethod:x.paymentMethod||''};
+  persistNotificationChange(()=>{if(existing)db.items[db.items.indexOf(existing)]=item;else db.items.push(item);
+    if(learn&&x.merchant){db.smartRules=(db.smartRules||[]).filter(r=>r.key!==smartKey(x.merchant,x.type));db.smartRules.push({key:smartKey(x.merchant,x.type),category,scope});}});
+  let warning='';
+  try{await notificationBridge().acknowledge({id:x.id});if(pair)await notificationBridge().acknowledge({id:pair.id});}catch(error){warning='El gasto está guardado, pero no se pudo actualizar la bandeja. No lo registres otra vez; puedes volver a revisar el aviso.';}
+  notificationReviewId='';notificationSaved(item,warning);
+ }catch(error){notificationError('No se pudo guardar el movimiento. El aviso sigue pendiente; vuelve a intentarlo.');}
+ finally{notificationSaving=false;if(saveButton)saveButton.disabled=false;void notificationRefresh();}
+}
+async function notificationDiscard(i){if(notificationSaving||!notificationRows[i])return;const x=notificationRows[i];if(!confirm('¿Descartar este aviso sin crear un movimiento?'))return;notificationSaving=true;try{await notificationBridge().acknowledge({id:x.id});notificationReviewId='';await notificationInbox();}catch(error){notificationError('No se pudo descartar el aviso. Sigue pendiente.');}finally{notificationSaving=false;void notificationRefresh();}}
 let noticeEnabled=true,noticeAllowed=false,noticeAlerts=false;
 let notificationCount=0,notificationStatusText='Comprobando acceso…',notificationRefreshing=false;
 function financeMerchantKey(value){
@@ -1012,6 +1038,7 @@ function financeMerchantKey(value){
 }
 async function recordRecognizedPurchases(bridge,items,reviewId){
  for(const notice of items){
+  if(notificationSaving||activeNotificationReview())break;
   if(notice.type!=='expense'||notice.transfer||!notice.merchant||notice.id===reviewId)continue;
   const key='notification-'+notice.id;
   const date=iso(new Date(notice.time));
@@ -1022,24 +1049,27 @@ async function recordRecognizedPurchases(bridge,items,reviewId){
    if(known)continue;
    const rule=smartRule(notice);
    const scope=rule&&['personal','business',...financeBusinesses().map(b=>b.id)].includes(rule.scope)?rule.scope:'personal';
-   const item={id:key,type:'expense',amount:notice.amount,date,due:'',scope,category:rule?.category||'Otros',
+   const item={id:key,type:'expense',amount:notice.amount,date,due:'',scope,category:rule?.category||notificationCategory(notice.merchant),
     note:notice.merchant,merchant:notice.merchant,bankSource:notice.source,paymentMethod:notice.paymentMethod||'',payments:[]};
-   db.items.push(item);
-   try{persist()}catch(error){db.items=db.items.filter(entry=>entry!==item);throw error}
+   persistNotificationChange(()=>db.items.push(item));
+   render();
   }
+  if(notificationSaving||activeNotificationReview())break;
+  const stored=JSON.parse(localStorage.getItem(KEY)||'{}');
+  if(!stored.items?.some(item=>item.id===key))continue;
   await bridge.acknowledge({id:notice.id});
-  notificationCount--;
+  notificationCount=Math.max(0,notificationCount-1);
  }
 }
 async function notificationRefresh(){
- if(notificationRefreshing)return;notificationRefreshing=true;
+ if(notificationRefreshing||notificationSaving)return;notificationRefreshing=true;
  try{const b=notificationBridge();if(!b){notificationStatusText='No disponible en esta instalación';notificationCount=0;}
- else{const s=await b.status(),r=await b.pending();notificationCount=(r.items||[]).length;noticeEnabled=s.enabled;noticeAllowed=s.allowed;noticeAlerts=s.alerts;const launch=await b.takeLaunch();await recordRecognizedPurchases(b,r.items||[],launch?.id);if(launch?.id){notificationRows=r.items||[];const i=notificationRows.findIndex(x=>x.id===launch.id);if(i>=0)notificationReview(i);}
+ else{const s=await b.status(),r=await b.pending();notificationCount=(r.items||[]).length;noticeEnabled=s.enabled;noticeAllowed=s.allowed;noticeAlerts=s.alerts;const launch=await b.takeLaunch();await recordRecognizedPurchases(b,r.items||[],launch?.id);if(launch?.id&&!activeNotificationReview()&&!notificationSaving){notificationRows=r.items||[];const i=notificationRows.findIndex(x=>x.id===launch.id);if(i>=0)notificationReview(i);}
  const reasons={detectada:'Compra o movimiento detectado',duplicada:'Segundo aviso de la misma compra',sin_texto:'Aviso sin texto disponible',excluida:'Aviso excluido por seguridad',sin_operacion:'Aviso sin operación reconocida',direccion_incierta:'Dirección de transferencia incierta',sin_monto:'No se encontró monto CLP',montos_ambiguos:'Varios montos, revisión necesaria',monto_invalido:'Monto inválido',bandeja_llena:'Bandeja llena',error_guardado:'Error de almacenamiento'};
  notificationStatusText=!s.enabled?'Detección desactivada':!s.allowed?'Falta acceso a notificaciones en Android':!s.connected?'Permiso activo; esperando conexión del servicio':'Permiso y servicio activos';
  if(s.recognized)notificationStatusText+=' · Reconocidos: '+s.recognized;
  if(s.enabled&&s.time)notificationStatusText+=' · Último aviso: '+s.source+' · '+(reasons[s.reason]||'Sin clasificación')+' · '+new Date(s.time).toLocaleString();}
- }catch(e){notificationStatusText='No se pudo consultar el estado';}finally{notificationRefreshing=false;}
+ }catch(e){notificationStatusText='No se pudo completar la detección o el guardado. Revisa los movimientos pendientes.';}finally{notificationRefreshing=false;}
  for(const el of document.querySelectorAll('[data-notice-count]'))el.textContent='Revisar movimientos detectados'+(notificationCount?' ('+notificationCount+')':'');
  for(const el of document.querySelectorAll('[data-notice-status]'))el.textContent=notificationStatusText;
 }
@@ -1112,6 +1142,6 @@ function dailyAttention(){if(carryPeriod()!==today().slice(0,7))return '';const 
 const dailyBaseSummary=summary;summary=function(){return dailyBaseSummary().replace(/(<div class="financeQuick">[\s\S]*?<\/div>)/, '$1<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:-7px 0 12px"><button class="btn" style="font-size:12px;min-height:36px;padding:6px" onclick="captureVoice()">🎙 Por voz</button><button class="btn" style="font-size:12px;min-height:36px;padding:6px" onclick="capturePhoto()">📷 Escanear</button></div>')+dailyAttention()};
 notificationRefresh();
 const dailyBaseReview=notificationReview;notificationReview=function(i){dailyBaseReview(i);const x=notificationRows[i];if(!x||x.type!=='expense'||x.transfer)return;const candidates=db.items.filter(b=>b.type==='bill'&&owed(b)===x.amount);if(!candidates.length)return;const el=document.createElement('div');el.innerHTML='<h3>Posibles cuentas pagadas</h3><p>Coincidencia por monto. Confirma la cuenta correcta.</p>'+candidates.map(b=>'<button class="btn full" onclick="capturePayBill('+i+','+esc(JSON.stringify(b.id))+')">'+esc(b.category+' · '+(b.note||'')+' · '+financeScopeName(financeItemScope(b))+' · '+b.due)+'</button>').join('');$('sheet').append(el)};
-async function capturePayBill(i,key){const x=notificationRows[i],b=db.items.find(z=>z.id===key);if(!x||!b||b.type!=='bill'||owed(b)!==x.amount||!confirm('¿Confirmas que este cargo paga esta cuenta? No se creará otro gasto.'))return;const pid='notification-'+x.id;if(!(b.payments||[]).some(p=>p.id===pid)){b.payments=b.payments||[];b.payments.push({id:pid,date:iso(new Date(x.time)),amount:x.amount,method:'Cargo detectado'});persist()}await notificationBridge().acknowledge({id:x.id});queueReminderSync();render();notificationInbox()}
+async function capturePayBill(i,key){if(notificationSaving)return;const x=notificationRows.find(row=>row.id===notificationReviewId),b=db.items.find(z=>z.id===key);if(!x||!activeNotificationReview()||!b||b.type!=='bill')return;const pid='notification-'+x.id;if(!(b.payments||[]).some(p=>p.id===pid)&&owed(b)!==x.amount)return;if(!confirm('¿Confirmas que este cargo paga esta cuenta? No se creará otro gasto.'))return;notificationSaving=true;try{if(!(b.payments||[]).some(p=>p.id===pid))persistNotificationChange(()=>{b.payments=b.payments||[];b.payments.push({id:pid,date:iso(new Date(x.time)),amount:x.amount,method:'Cargo detectado'});});else if(!JSON.parse(localStorage.getItem(KEY)||'{}').items?.some(item=>item.id===key&&item.payments?.some(p=>p.id===pid)))throw Error('Abono no confirmado');let warning='';try{await notificationBridge().acknowledge({id:x.id});}catch(e){warning='Abono guardado; aviso pendiente de conciliación.';}queueReminderSync();notificationReviewId='';notificationSaved(b,warning);}catch(e){notificationError('No se pudo guardar el abono. El aviso sigue pendiente.');}finally{notificationSaving=false;void notificationRefresh();}}
 render();
 </script><style>html header{grid-template-columns:minmax(0,1fr) 44px auto!important;align-items:center!important}html header [data-theme-toggle]{grid-column:2!important;grid-row:1!important;width:44px!important;height:44px!important;display:grid!important;place-items:center;padding:0!important;background:transparent!important;color:inherit!important}html header [data-pro]{grid-column:3!important;grid-row:1!important;width:auto!important;padding:8px 12px!important;min-height:36px!important}.financeBalanceHeading{display:flex;align-items:center;justify-content:space-between;gap:8px}.financeBalanceEye{display:grid;place-items:center;width:48px;height:48px;flex:0 0 48px;padding:0;background:transparent;color:var(--mint)}html.finance-light .financeBalanceEye{color:inherit}</style></body></html>

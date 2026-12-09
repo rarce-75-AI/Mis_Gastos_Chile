@@ -238,3 +238,23 @@ check('Nuevo gasto de negocio queda guardado como tal',()=>{const oldItems=w.eva
 check('Negocios independientes y presupuesto sin modificar saldo',()=>{const old=JSON.stringify(w.eval('db'));try{w.eval("db.businesses=[{id:'biz-a',name:'Software'},{id:'biz-b',name:'Plantas'}];db.items=[{id:'a',type:'expense',scope:'biz-a',category:'Materiales',amount:500,date:'2026-12-01'},{id:'b',type:'expense',scope:'biz-b',category:'Materiales',amount:1000,date:'2026-12-01'},{id:'c',type:'expense',category:'Materiales',amount:2000,date:'2026-12-01'}];month=new Date(2026,11,1);financeScope='biz-a'");assert.equal(w.eval('totals().expenses'),500);w.financeBudgetForm();d.querySelector('#budgetCategory').value='Materiales';d.querySelector('#budgetAmount').value='3000';w.financeSaveBudget('');assert.equal(w.eval('totals().expenses'),500);assert.equal(w.eval('financeBudgetRows()[0].amount'),3000);assert.equal(w.financeBudgetSpent('biz-a','Materiales','2026-12'),500);w.financeSetScope('biz-b');assert.equal(w.eval('totals().expenses'),1000);assert.equal(w.eval('financeBudgetRows().length'),0);w.financeForm('expense','a');assert.equal(d.querySelector('#financeScopeField').value,'biz-a');w.financeCloseWithoutPrompt();}finally{w.eval('db='+old+';financeScope="all";persist();render()');}});
 
 check('Saldo inicial separado, negativo, sin duplicados y por ámbito',()=>{const old=JSON.stringify(w.eval('db'));try{w.eval("db.items=[{type:'income',amount:185000,date:'2025-12-01'},{type:'expense',amount:20000,date:'2025-12-02',scope:'business'}];db.openingBalances=[];db.carryPreferences=[];month=new Date(2026,0,1);financeScope='personal'");assert.equal(w.carryPrior('personal','2026-01'),185000);assert(w.carrySave('personal','2026-01','carry',0,false));assert(w.carrySave('personal','2026-01','carry',0,false));assert.equal(w.eval('db.openingBalances.length'),1);assert.equal(w.eval('totals().income'),0);assert.equal(w.carryOpening('personal','2026-01'),185000);assert(w.carrySave('business','2026-01','carry',0,false));assert.equal(w.carryOpening('business','2026-01'),-20000);assert(w.carrySave('personal','2026-01','manual',-500,false));assert.equal(w.carryOpening('personal','2026-01'),-500);}finally{w.eval('db='+old+';persist();render()')}});
+
+(async()=>{
+ const saved=JSON.stringify(w.eval('db'));const previousCap=w.Capacitor,previousConfirm=w.confirm;
+ const notice={id:'regression-notice',source:'Banco de prueba',amount:4987,type:'expense',time:Date.now(),merchant:'Farmacia ficticia',paymentMethod:'Débito'};
+ const acknowledged=[];let failAck=false;
+ const bridge={pending:async()=>({items:[notice]}),status:async()=>({enabled:true,allowed:true,connected:true}),takeLaunch:async()=>({id:''}),acknowledge:async({id})=>{if(failAck)throw Error('simulated');acknowledged.push(id)}};
+ try{
+  w.Capacitor={Plugins:{FinanceNotifications:bridge}};w.confirm=()=>true;
+  w.eval('db.items=[];persist()');w.eval('notificationRows='+JSON.stringify([notice]));w.notificationReview(0);
+  assert.equal(d.querySelector('#notifyCat').value,'Salud');
+  await w.recordRecognizedPurchases(bridge,[notice],'');assert.equal(w.eval('db.items.length'),0);assert.equal(acknowledged.length,0);
+  const proto=w.Storage.prototype,original=proto.setItem;proto.setItem=function(){throw Error('simulated storage failure')};
+  try{await w.notificationAccept(0);assert.equal(w.eval('db.items.length'),0);assert.equal(acknowledged.length,0);assert.match(d.querySelector('#notifyError').textContent,/sigue pendiente/);}finally{proto.setItem=original;}
+  d.querySelector('#notifyCat').value='Farmacia';failAck=true;await w.notificationAccept(0);
+  let record=JSON.parse(w.localStorage.getItem('mis_gastos_chile_capacitor_v2')).items.find(x=>x.id==='notification-regression-notice');assert(record);assert.equal(record.category,'Farmacia');assert.equal(record.paymentMethod,'Débito');assert.equal(acknowledged.length,0);
+  failAck=false;await w.recordRecognizedPurchases(bridge,[notice],'');assert.equal(w.eval('db.items.length'),1);assert(acknowledged.includes(notice.id));
+  console.log('OK Notificación: revisión protegida, fallo de persistencia, guardado, conciliación y deduplicación por ID');
+ }catch(e){console.error('FALLO guardado bancario: '+e.stack);process.exitCode=1;}
+ finally{w.Capacitor=previousCap;w.confirm=previousConfirm;w.eval('db='+saved+';persist();render()');}
+})();
