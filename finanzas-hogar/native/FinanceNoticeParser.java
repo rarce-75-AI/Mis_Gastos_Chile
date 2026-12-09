@@ -20,9 +20,10 @@ public final class FinanceNoticeParser {
   if(!income&&!purchase&&transfer&&!t.matches("(?s).*(transferiste|transferencia enviada|transferencia realizada|traspaso realizado).*"))return reject("direccion_incierta");
   // Split only at explicitly labeled balance; never count balance as purchase amount.
   t=t.split("\\b(?:saldo(?: disponible| actual| restante)?|cupo(?: disponible)?|available balance)\\s*[:=]?\\s*",2)[0];
-  Pattern money=Pattern.compile("(?<![\\w])(?:clp\\s*\\$?|\\$)\\s*(\\d{1,3}(?:\\.\\d{3})+|\\d+)(?:,00)?(?![\\d.,])|(?<![\\d.,])((?:\\d{1,3}(?:\\.\\d{3})+|\\d+))\\s*(?:clp|pesos)\\b");
+  String digits="(?:\\d{1,3}(?:\\.\\d{3})+|\\d{1,3}(?:,\\d{3})+|\\d+)";
+  Pattern money=Pattern.compile("(?<!\\w)(?:\\bclp\\s*\\$?|\\$)\\s*("+digits+")(?:,00)?(?![\\d.,])|(?<![\\d.,])("+digits+")\\s*(?:clp|pesos)\\b");
   Matcher m=money.matcher(t);Set<Long> amounts=new LinkedHashSet<>();
-  while(m.find()){try{long a=Long.parseLong((m.group(1)!=null?m.group(1):m.group(2)).replace(".",""));if(a>0&&a<=1000000000L)amounts.add(a);else return reject("monto_invalido");}catch(Exception e){return reject("monto_invalido");}}
+  while(m.find()){try{long a=Long.parseLong((m.group(1)!=null?m.group(1):m.group(2)).replace(".","").replace(",",""));if(a>0&&a<=1000000000L)amounts.add(a);else return reject("monto_invalido");}catch(Exception e){return reject("monto_invalido");}}
   if(amounts.isEmpty())return reject("sin_monto");
   if(amounts.size()!=1)return reject("montos_ambiguos");
   return new Result("detectada",income?"income":"expense",amounts.iterator().next(),transfer);

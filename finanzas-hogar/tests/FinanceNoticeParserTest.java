@@ -17,6 +17,15 @@ public class FinanceNoticeParserTest {
   expect("Compraste $700 en SABA\nCon tu Débito Banco Falabella.","detectada",700);
   expect("SABA ESTACIONAMIENTOS\nCLP 700 con Debito Falabella\n••9508","detectada",700);
   expect("Compra rechazada CLP 700 con débito","excluida",0);
-  System.out.println("FinanceNoticeParser: 15 checks passed");
+  expect("Compra en Comercial de prueba $23.180","detectada",23180);
+  expect("Comercial de prueba\nCLP 23,180 con débito","detectada",23180);
+  expect("Compra en Ferretería de prueba $7.960","detectada",7960);
+  expect("Ferretería de prueba\nCLP 7,960 con crédito","detectada",7960);
+  expect("Compra en Farmacia de prueba $4.990","detectada",4990);
+  expect("Farmacia de prueba\nCLP 4,990 con débito","detectada",4990);
+  expect("Compra CLP $1.234.567,00","detectada",1234567);
+  expect("Compra CLP 1,234,567","detectada",1234567);
+  expect("Compra CLP 4,99","sin_monto",0);
+  System.out.println("FinanceNoticeParser: 24 checks passed");
  }
 }
