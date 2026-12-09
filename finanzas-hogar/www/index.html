@@ -586,6 +586,11 @@ async function financeSave(){
   }
   if(financeDedupeCheck(x)&&!confirm('Ya hay un registro muy parecido con el mismo importe, fecha y detalle. ¿Guardar otro igualmente?'))return;
   const file=selectedReceipt;
+  if($('receiptRut')){
+    x.receiptDetails={rut:$('receiptRut').value.trim(),products:$('receiptProducts').value.trim(),
+      subtotal:$('receiptSubtotal').value,discount:$('receiptDiscount').value,tax:$('receiptTax').value};
+  }else if(old?.receiptDetails)x.receiptDetails=old.receiptDetails;
+  if(old?.merchant)x.merchant=old.merchant;
   if(file){
     try{await receiptStore(x.id,file);x.receipt={name:file.name,mime:file.type,size:file.size};}
     catch(e){$('err').textContent='El comprobante no se pudo guardar. Libera espacio o retira el adjunto.';return;}
@@ -981,10 +986,31 @@ async function notificationAccept(i){const x=notificationRows[i];if(!x)return;co
 async function notificationDiscard(i){if(!notificationRows[i])return;await notificationBridge().acknowledge({id:notificationRows[i].id});notificationRefresh();notificationInbox()}
 let noticeEnabled=true,noticeAllowed=false,noticeAlerts=false;
 let notificationCount=0,notificationStatusText='Comprobando acceso…',notificationRefreshing=false;
+async function recordRecognizedPurchases(bridge,items,reviewId){
+ for(const notice of items){
+  if(notice.type!=='expense'||notice.transfer||!notice.merchant||notice.id===reviewId)continue;
+  const key='notification-'+notice.id;
+  const date=iso(new Date(notice.time));
+  if(!db.items.some(item=>item.id===key)){
+   const name=captureNormalize(notice.merchant).replace(/[^a-z0-9]+/g,' ').trim();
+   const known=db.items.some(item=>item.type==='expense'&&item.amount===notice.amount&&item.date===date&&
+     captureNormalize(item.merchant||item.note).replace(/[^a-z0-9]+/g,' ').trim()===name);
+   if(known)continue;
+   const rule=smartRule(notice);
+   const scope=rule&&['personal','business',...financeBusinesses().map(b=>b.id)].includes(rule.scope)?rule.scope:'personal';
+   const item={id:key,type:'expense',amount:notice.amount,date,due:'',scope,category:rule?.category||'Otros',
+    note:notice.merchant,merchant:notice.merchant,bankSource:notice.source,payments:[]};
+   db.items.push(item);
+   try{persist()}catch(error){db.items=db.items.filter(entry=>entry!==item);throw error}
+  }
+  await bridge.acknowledge({id:notice.id});
+  notificationCount--;
+ }
+}
 async function notificationRefresh(){
  if(notificationRefreshing)return;notificationRefreshing=true;
  try{const b=notificationBridge();if(!b){notificationStatusText='No disponible en esta instalación';notificationCount=0;}
- else{const s=await b.status(),r=await b.pending();notificationCount=(r.items||[]).length;noticeEnabled=s.enabled;noticeAllowed=s.allowed;noticeAlerts=s.alerts;const launch=await b.takeLaunch();if(launch?.id){notificationRows=r.items||[];const i=notificationRows.findIndex(x=>x.id===launch.id);if(i>=0)notificationReview(i);}
+ else{const s=await b.status(),r=await b.pending();notificationCount=(r.items||[]).length;noticeEnabled=s.enabled;noticeAllowed=s.allowed;noticeAlerts=s.alerts;const launch=await b.takeLaunch();await recordRecognizedPurchases(b,r.items||[],launch?.id);if(launch?.id){notificationRows=r.items||[];const i=notificationRows.findIndex(x=>x.id===launch.id);if(i>=0)notificationReview(i);}
  const reasons={detectada:'Compra o movimiento detectado',duplicada:'Segundo aviso de la misma compra',sin_texto:'Aviso sin texto disponible',excluida:'Aviso excluido por seguridad',sin_operacion:'Aviso sin operación reconocida',direccion_incierta:'Dirección de transferencia incierta',sin_monto:'No se encontró monto CLP',montos_ambiguos:'Varios montos, revisión necesaria',monto_invalido:'Monto inválido',bandeja_llena:'Bandeja llena',error_guardado:'Error de almacenamiento'};
  notificationStatusText=!s.enabled?'Detección desactivada':!s.allowed?'Falta acceso a notificaciones en Android':!s.connected?'Permiso activo; esperando conexión del servicio':'Permiso y servicio activos';
  if(s.enabled&&s.time)notificationStatusText+=' · Último aviso: '+s.source+' · '+(reasons[s.reason]||'Sin clasificación')+' · '+new Date(s.time).toLocaleString();}
@@ -1015,7 +1041,7 @@ const captureBridge=()=>window.Capacitor?.Plugins?.FinanceCapture;
 function captureNormalize(t){return String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')}
 function captureWords(t){const units={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,once:11,doce:12,trece:13,catorce:14,quince:15,dieciseis:16,diecisiete:17,dieciocho:18,diecinueve:19,veinte:20,veintiuno:21,veintiun:21,veintidos:22,veintitres:23,veinticuatro:24,veinticinco:25,veintiseis:26,veintisiete:27,veintiocho:28,veintinueve:29,treinta:30,cuarenta:40,cincuenta:50,sesenta:60,setenta:70,ochenta:80,noventa:90,cien:100,ciento:100,doscientos:200,trescientos:300,cuatrocientos:400,quinientos:500,seiscientos:600,setecientos:700,ochocientos:800,novecientos:900};let total=0,part=0;for(const w of captureNormalize(t).trim().split(/\s+/)){if(w==='y')continue;if(w==='mil'){total+=(part||1)*1000;part=0}else if(w==='millon'||w==='millones'){total+=(part||1)*1000000;part=0}else if(Object.hasOwn(units,w))part+=units[w];else return 0}return total+part}
 function captureVoiceParts(text){const t=captureNormalize(text);const numeric=String.raw`(?:\d{1,3}(?:[.,\s]\d{3})+|\d+)(?:,\d+)?`;const words='(?:un|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|dieci\\w+|veinte|veinti\\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien|ciento|doscientos|trescientos|cuatrocientos|quinientos|seiscientos|setecientos|ochocientos|novecientos|mil|millon|millones|y)';const re=new RegExp('\\b('+numeric+'(?:\\s+mil)?|'+words+'(?:\\s+'+words+')*)\\b\\s*(?:pesos\\b)?','g');const matches=[...t.matchAll(re)].filter(m=>/\d|mil|cien|cientos|pesos|millon/.test(m[0]));let amount=0,note=text.trim();if(matches.length===1){const m=matches[0],v=m[1];amount=/^\d/.test(v)?Math.round(Number(v.replace(/\s*mil$/,'').replace(/([.,\s])(?=\d{3}(?:\D|$))/g,'').replace(',','.'))*(/mil$/.test(v)?1000:1)):captureWords(v);note=(text.slice(0,m.index)+text.slice(m.index+m[0].length)).replace(/^\s*(?:gaste|gasté|pague|pagué|compra|compre|compré|recibi|recibí|ingreso|cobre|cobré)\s*/i,'').replace(/^\s*(?:en|por|de|para)\s+/i,'').replace(/\s+(?:por|de|en|para)\s*$/i,'').trim()}return {amount,note}}
-function captureAmount(text,voice=false){if(voice)return captureVoiceParts(text).amount;const t=captureNormalize(text);const lines=t.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);const num=String.raw`(?:\d{1,3}(?:[. ]\d{3})+|\d+)(?:,00)?`;const parse=v=>Number(v.replace(/,00$/,'').replace(/[. ]/g,''));const values=[];for(let i=0;i<lines.length;i++){const line=lines[i];const m=line.match(new RegExp('^(total(?:\\s+(?:a pagar|pagado|venta|general))?|monto\\s+(?:pagado|transferido)|importe total)\\s*[:$ ]*('+num+')?\\s*$'));if(!m)continue;const strong=/\$|a pagar|pagado|transferido|general|venta/.test(line);const footer=lines.slice(Math.max(0,i-8),i).some(x=>/monto neto|subtotal|\\biva\\b|i\\.v\\.a/.test(x));let raw=m[2];if(!raw&&(strong||footer))raw=lines[i+1]?.match(new RegExp('^\\$?\\s*('+num+')$'))?.[1];if(raw&&(strong||footer||m[2]))values.push({v:parse(raw),score:strong?3:footer?2:1})}const spoken=t.match(/\bson\s*:\s*([a-z\s]+?)(?=\n|pesos|$)/);const wordTotal=spoken?captureWords(spoken[1]):0;if(wordTotal>0&&(!values.length||values.some(x=>x.v===wordTotal)))return wordTotal;const footer=t.match(/(?:monto neto|neto)\s*(?:\n|\s)*[:$ ]*(\d[\d. ]*)\s*\n(?:19\s*%?\s*)?(?:i\.?v\.?a\.?)\s*[:$ ]*(\d[\d. ]*)/);if(footer){const sum=parse(footer[1])+parse(footer[2]);if(values.some(x=>x.v===sum))return sum}const max=Math.max(0,...values.map(x=>x.score));const best=[...new Set(values.filter(x=>x.score===max).map(x=>x.v))];return best.length===1?best[0]:0}
+function captureAmount(text,voice=false){if(voice)return captureVoiceParts(text).amount;const t=captureNormalize(text);const lines=t.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);const num=String.raw`(?:\d{1,3}(?:[. ]\d{3})+|\d{1,3}(?:,\d{3})+|\d+)(?:,00)?`;const parse=v=>Number(v.replace(/,00$/,'').replace(/[., ]/g,''));const values=[];for(let i=0;i<lines.length;i++){const line=lines[i];const m=line.match(new RegExp('^(total(?:\\s+(?:a pagar|pagado|venta|general))?|monto\\s+(?:pagado|transferido)|importe total)\\s*[:$ ]*('+num+')?\\s*$'));if(!m)continue;const strong=/\$|a pagar|pagado|transferido|general|venta/.test(line);const footer=lines.slice(Math.max(0,i-8),i).some(x=>/monto neto|subtotal|\\biva\\b|i\\.v\\.a/.test(x));let raw=m[2];if(!raw&&(strong||footer))raw=lines[i+1]?.match(new RegExp('^\\$?\\s*('+num+')$'))?.[1];if(raw&&(strong||footer||m[2]))values.push({v:parse(raw),score:strong?3:footer?2:1})}const spoken=t.match(/\bson\s*:\s*([a-z\s]+?)(?=\n|pesos|$)/);const wordTotal=spoken?captureWords(spoken[1]):0;if(wordTotal>0&&(!values.length||values.some(x=>x.v===wordTotal)))return wordTotal;const footer=t.match(/(?:monto neto|neto)\s*(?:\n|\s)*[:$ ]*(\d[\d. ]*)\s*\n(?:19\s*%?\s*)?(?:i\.?v\.?a\.?)\s*[:$ ]*(\d[\d. ]*)/);if(footer){const sum=parse(footer[1])+parse(footer[2]);if(values.some(x=>x.v===sum))return sum}const max=Math.max(0,...values.map(x=>x.score));const best=[...new Set(values.filter(x=>x.score===max).map(x=>x.v))];return best.length===1?best[0]:0}
 function captureDate(t){const text=String(t).toLowerCase();let m=text.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})\b/);if(!m){const names=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];const a=text.match(/\b(\d{1,2})\s+de\s+([a-z]+)\s+de\s+(20\d{2})\b/);if(a&&names.includes(a[2]))m=[a[0],a[1],String(names.indexOf(a[2])+1),a[3]]}if(!m)return '';const d=m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');return Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d?d:''}
 function captureMerchant(text){const lines=String(text).split('\n').map(x=>x.trim()).filter(Boolean);const candidates=lines.filter(x=>/comercializadora|\bltda\b|\bspa\b|\bs\.a\./i.test(x)&&!/rut|ticket de venta|boleta|factura|www\./i.test(x));const score=x=>(/\bferreteria\b|\bsupermercado\b|\bfarmacia\b|\bveterinaria\b|\brestaurante\b/i.test(captureNormalize(x))?100:0)+Math.min(x.length,70);return candidates.sort((a,b)=>score(b)-score(a))[0]||lines.slice(0,12).find(x=>x.length>=4&&/[a-záéíóú]{3}/i.test(x)&&!/boleta|factura|ticket|rut|fecha|sucursal|direccion|dirección|telefono|teléfono|www\.|sii|folio|total|caja|vendedor|\d{4,}/i.test(x))||''}
 function captureReceiptCategory(text,merchant,options){const norm=captureNormalize(merchant);const body=captureNormalize(text);const direct=options.filter(o=>o.value&&captureNormalize(o.textContent).length>2&&norm.includes(captureNormalize(o.textContent))).sort((a,b)=>b.textContent.length-a.textContent.length)[0];if(direct)return direct.value;const rules=[['Ferretería',/\bferreteria\b|\bcemento\b|\btornillos?\b|\bclavos?\b/],['Supermercado',/\bsupermercado\b/],['Salud',/\bfarmacia\b/],['Veterinaria',/\bveterinaria\b/],['Estacionamiento',/\bestacionamiento\b/],['Combustible',/\bcombustible\b|\bgasolina\b/]];const hits=rules.filter(([name,re])=>re.test(body)&&options.some(o=>captureNormalize(o.textContent)===captureNormalize(name)));if(hits.length===1)return options.find(o=>captureNormalize(o.textContent)===captureNormalize(hits[0][0])).value;return options.find(o=>captureNormalize(o.textContent)==='otros')?.value||''}
@@ -1024,7 +1050,39 @@ function captureVoice(){if(!captureBridge())return alert('Disponible en Android'
 function captureVoiceAccept(){if($('voiceRemember')?.checked)localStorage.setItem('financeVoiceConsentV1','accepted');dismissSheet();return captureVoiceRun()}
 async function captureVoiceRun(){try{const r=await captureBridge().voice({language:'es-CL'});captureFill(r.text,true,null)}catch(e){if(confirm('No se obtuvo texto. ¿Reintentar con español general?')){try{const r=await captureBridge().voice({language:'es'});captureFill(r.text,true,null);return}catch(e){}}openEntryForm('expense');alert('Puedes dictar usando el micrófono del teclado en el campo de detalle.')}}
 function capturePhoto(){if(!captureBridge())return alert('Disponible en Android');modal('<h2>Escanear comprobante</h2><p>Toma una foto o selecciona una imagen existente.</p><input type="file" id="captureFile" accept="image/*" capture="environment" style="display:none"><input type="file" id="captureGallery" accept="image/*,application/pdf" style="display:none"><button class="btn primary full" onclick="document.getElementById(\'captureFile\').click()">Tomar fotografía</button><button class="btn full" onclick="document.getElementById(\'captureGallery\').click()">Seleccionar imagen o PDF</button><button class="btn full" onclick="dismissSheet()">Cancelar</button>');$('captureFile').onchange=()=>captureRead('captureFile');$('captureGallery').onchange=()=>captureRead('captureGallery')}
-async function captureRead(field='captureFile'){const file=$(field)?.files?.[0];if(!file||file.size>receiptMaxSize)return alert('Selecciona una imagen de hasta 8 MB');try{const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file)});const out=await captureBridge().ocr({data,mime:file.type,name:file.name});captureFill(out.text,false,file);const err=$('err');if(err){const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Ver texto reconocido por el escáner';const pre=document.createElement('pre');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;font-size:12px';pre.textContent=out.rawText||out.text||'No se detectó texto';details.append(summary,pre);err.after(details)}}catch(e){alert('No se pudo reconocer la imagen. Intenta con una fotografía más nítida.')}}
+function receiptReviewFields(text){
+ const lines=String(text||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+ const values={rut:'',products:[],subtotal:'',discount:'',tax:''};
+ for(const line of lines){
+  const clean=captureNormalize(line);
+  const rut=clean.match(/\br\.?u\.?t\.?\s*:?\s*(\d{1,2}\.?\d{3}\.?\d{3}\s*-\s*[\dk])\b/i);
+  if(rut&&!values.rut)values.rut=rut[1].toUpperCase().replace(/\s+/g,'');
+  const amount=line.match(/(?:\$\s*)?(-?(?:\d{1,3}(?:[.,]\d{3})+|\d+))\s*$/);
+  if(!amount)continue;
+  const value=Number(amount[1].replace(/[.,]/g,''));
+  if(/^(?:sub\s*total|monto neto|neto)\b/.test(clean))values.subtotal=value;
+  else if(/^(?:total\s+)?(?:descuento|dcto)\b/.test(clean))values.discount=Math.abs(value);
+  else if(/^(?:i\.?v\.?a\.?|impuesto)\b/.test(clean))values.tax=value;
+  else if(/[a-z]{3}/.test(clean.slice(0,amount.index))&&!/^(?:total|pago|monto|vuelto|efectivo|debito|credito|folio|rut|boleta|fecha|caja|tarjeta)\b/.test(clean))values.products.push(line);
+ }
+ return values;
+}
+function showReceiptReview(text,anchor){
+ const values=receiptReviewFields(text);
+ const fields=document.createElement('section');
+ for(const [id,label,value] of [['receiptRut','RUT del comercio',values.rut],
+  ['receiptProducts','Productos',values.products.join('\n')],['receiptSubtotal','Subtotal / neto',values.subtotal],
+  ['receiptDiscount','Descuento',values.discount],['receiptTax','IVA / impuesto',values.tax]]){
+  const caption=document.createElement('label');
+  caption.htmlFor=id;caption.textContent=label;
+  const input=document.createElement(id==='receiptProducts'?'textarea':'input');
+  input.id=id;input.value=value;
+  if(['receiptSubtotal','receiptDiscount','receiptTax'].includes(id)){input.type='number';input.min='0';}
+  fields.append(caption,input);
+ }
+ anchor.after(fields);
+}
+async function captureRead(field='captureFile'){const file=$(field)?.files?.[0];if(!file||file.size>receiptMaxSize)return alert('Selecciona una imagen de hasta 8 MB');try{const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file)});const out=await captureBridge().ocr({data,mime:file.type,name:file.name});captureFill(out.text,false,file);const err=$('err');if(err){showReceiptReview(out.text,err);const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent='Ver texto reconocido por el escáner';const pre=document.createElement('pre');pre.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;font-size:12px';pre.textContent=out.rawText||out.text||'No se detectó texto';details.append(summary,pre);err.after(details)}}catch(e){alert('No se pudo reconocer la imagen. Intenta con una fotografía más nítida.')}}
 function dailyAttention(){if(carryPeriod()!==today().slice(0,7))return '';const end=new Date();end.setDate(end.getDate()+7);const bills=db.items.filter(x=>financeScoped(x)&&x.type==='bill'&&owed(x)>0&&x.due&&x.due<=iso(end));const overdue=bills.filter(x=>x.due<today());const f=smartForecast(),fmt=n=>financeAmountsVisible?money(n):'••••••';return '<section class="card"><h2>Tu situación de hoy</h2><p>'+bills.length+' cuentas vencidas o por vencer en 7 días · '+fmt(bills.reduce((a,x)=>a+owed(x),0))+'</p><p>'+overdue.length+' vencidas · Disponible diario estimado: '+fmt(f.daily)+'</p></section>'}
 const dailyBaseSummary=summary;summary=function(){return dailyBaseSummary().replace(/(<div class="financeQuick">[\s\S]*?<\/div>)/, '$1<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:-7px 0 12px"><button class="btn" style="font-size:12px;min-height:36px;padding:6px" onclick="captureVoice()">🎙 Por voz</button><button class="btn" style="font-size:12px;min-height:36px;padding:6px" onclick="capturePhoto()">📷 Escanear</button></div>')+dailyAttention()};
 notificationRefresh();

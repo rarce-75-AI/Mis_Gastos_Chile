@@ -2,7 +2,7 @@ name: Compilar Mis Finanzas Android
 # Firma privada configurada mediante GitHub Actions Secrets; no guardar claves en el repositorio.
 on:
   push:
-    branches: [main]
+    branches: [main, fix/mis-finanzas-notificaciones-ocr]
     paths:
       - 'finanzas-hogar/**'
       - '.github/workflows/finanzas-hogar.yml'
@@ -103,19 +103,6 @@ jobs:
           app.set(ns+"label","Mis Finanzas DEV")
           app.set(ns+"icon","@mipmap/mis_finanzas_launcher")
           app.set(ns+"roundIcon","@mipmap/mis_finanzas_launcher_round")
-          removed=0
-          for service in list(app.findall("service")):
-              if service.get(ns+"permission")=="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" or service.get(ns+"name","").endswith("FinanceNotificationListener"):
-                  app.remove(service)
-                  removed+=1
-          assert removed>=1, "Expected notification listener not found"
-          for permission in list(tree.getroot().findall("uses-permission")):
-              if permission.get(ns+"name")=="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE":
-                  tree.getroot().remove(permission)
-          for source in Path("app/src/main/java").rglob("MainActivity.java"):
-              code=source.read_text()
-              code=code.replace("registerPlugin(FinanceNotifications.class);","")
-              source.write_text(code)
           for activity in app.findall("activity"):
               activity.set(ns+"icon","@mipmap/mis_finanzas_launcher")
           for activity in app.findall("activity"):
@@ -128,7 +115,8 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging ../Mis-Finanzas-DEV.apk > ../dev-badging.txt
           cat ../dev-badging.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree ../Mis-Finanzas-DEV.apk AndroidManifest.xml > ../dev-manifest.txt
-          if grep -E 'BIND_NOTIFICATION_LISTENER_SERVICE|FinanceNotificationListener' ../dev-manifest.txt; then exit 1; fi
+          grep -q 'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE' ../dev-manifest.txt
+          grep -q 'cl.rarce.finanzashogar.FinanceNotificationListener' ../dev-manifest.txt
           grep -q "package: name='cl.rarce.finanzashogar.dev'" ../dev-badging.txt
           grep -q "application-label:'Mis Finanzas DEV'" ../dev-badging.txt
       - name: Guardar APK y AAB como artefactos descargables
@@ -142,6 +130,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publicar paquetes en Releases
+        if: github.ref == 'refs/heads/main'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
