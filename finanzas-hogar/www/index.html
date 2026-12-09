@@ -584,6 +584,26 @@ async function financeSave(){
   if(type==='bill'&&$('fully').checked&&owed(x)>0){
     x.payments.push({id:id(),date:$('fullDate').value||date,amount:owed(x),method:$('fullMethod').value});
   }
+  if(!old&&selectedReceipt&&$('receiptRut')&&type==='expense'){
+    const merchant=financeMerchantKey(x.note);
+    const candidates=merchant?db.items.filter(entry=>entry.id.startsWith('notification-')&&
+      entry.type===type&&entry.amount===amount&&entry.date===date&&
+      financeMerchantKey(entry.merchant||entry.note)===merchant):[];
+    if(candidates.length){
+      const entry=candidates.length===1?candidates[0]:null;
+      if(!entry||entry.receipt){$('err').textContent='La compra coincide con un movimiento bancario. Revísalo desde Movimientos.';return;}
+      if(!confirm('Esta compra ya se registró desde una notificación. ¿Adjuntar la boleta a ese movimiento?'))return;
+      try{
+        await receiptStore(entry.id,selectedReceipt);
+        const updated={...entry,receiptDetails:x.receiptDetails,
+          receipt:{name:selectedReceipt.name,mime:selectedReceipt.type,size:selectedReceipt.size}};
+        const index=db.items.indexOf(entry);
+        db.items[index]=updated;
+        try{persist()}catch(error){db.items[index]=entry;throw error}
+      }catch(error){$('err').textContent='No se pudo adjuntar la boleta.';return;}
+      financeCloseWithoutPrompt();render();financeNotify('Boleta adjuntada al movimiento bancario.');return;
+    }
+  }
   if(financeDedupeCheck(x)&&!confirm('Ya hay un registro muy parecido con el mismo importe, fecha y detalle. ¿Guardar otro igualmente?'))return;
   const file=selectedReceipt;
   if($('receiptRut')){
@@ -591,6 +611,7 @@ async function financeSave(){
       subtotal:$('receiptSubtotal').value,discount:$('receiptDiscount').value,tax:$('receiptTax').value};
   }else if(old?.receiptDetails)x.receiptDetails=old.receiptDetails;
   if(old?.merchant)x.merchant=old.merchant;
+  if(old?.paymentMethod)x.paymentMethod=old.paymentMethod;
   if(file){
     try{await receiptStore(x.id,file);x.receipt={name:file.name,mime:file.type,size:file.size};}
     catch(e){$('err').textContent='El comprobante no se pudo guardar. Libera espacio o retira el adjunto.';return;}
@@ -986,20 +1007,23 @@ async function notificationAccept(i){const x=notificationRows[i];if(!x)return;co
 async function notificationDiscard(i){if(!notificationRows[i])return;await notificationBridge().acknowledge({id:notificationRows[i].id});notificationRefresh();notificationInbox()}
 let noticeEnabled=true,noticeAllowed=false,noticeAlerts=false;
 let notificationCount=0,notificationStatusText='Comprobando acceso…',notificationRefreshing=false;
+function financeMerchantKey(value){
+ return captureNormalize(String(value||'')).replace(/[^a-z0-9]+/g,' ').trim();
+}
 async function recordRecognizedPurchases(bridge,items,reviewId){
  for(const notice of items){
   if(notice.type!=='expense'||notice.transfer||!notice.merchant||notice.id===reviewId)continue;
   const key='notification-'+notice.id;
   const date=iso(new Date(notice.time));
   if(!db.items.some(item=>item.id===key)){
-   const name=captureNormalize(notice.merchant).replace(/[^a-z0-9]+/g,' ').trim();
+   const name=financeMerchantKey(notice.merchant);
    const known=db.items.some(item=>item.type==='expense'&&item.amount===notice.amount&&item.date===date&&
-     captureNormalize(item.merchant||item.note).replace(/[^a-z0-9]+/g,' ').trim()===name);
+     financeMerchantKey(item.merchant||item.note)===name);
    if(known)continue;
    const rule=smartRule(notice);
    const scope=rule&&['personal','business',...financeBusinesses().map(b=>b.id)].includes(rule.scope)?rule.scope:'personal';
    const item={id:key,type:'expense',amount:notice.amount,date,due:'',scope,category:rule?.category||'Otros',
-    note:notice.merchant,merchant:notice.merchant,bankSource:notice.source,payments:[]};
+    note:notice.merchant,merchant:notice.merchant,bankSource:notice.source,paymentMethod:notice.paymentMethod||'',payments:[]};
    db.items.push(item);
    try{persist()}catch(error){db.items=db.items.filter(entry=>entry!==item);throw error}
   }
@@ -1013,6 +1037,7 @@ async function notificationRefresh(){
  else{const s=await b.status(),r=await b.pending();notificationCount=(r.items||[]).length;noticeEnabled=s.enabled;noticeAllowed=s.allowed;noticeAlerts=s.alerts;const launch=await b.takeLaunch();await recordRecognizedPurchases(b,r.items||[],launch?.id);if(launch?.id){notificationRows=r.items||[];const i=notificationRows.findIndex(x=>x.id===launch.id);if(i>=0)notificationReview(i);}
  const reasons={detectada:'Compra o movimiento detectado',duplicada:'Segundo aviso de la misma compra',sin_texto:'Aviso sin texto disponible',excluida:'Aviso excluido por seguridad',sin_operacion:'Aviso sin operación reconocida',direccion_incierta:'Dirección de transferencia incierta',sin_monto:'No se encontró monto CLP',montos_ambiguos:'Varios montos, revisión necesaria',monto_invalido:'Monto inválido',bandeja_llena:'Bandeja llena',error_guardado:'Error de almacenamiento'};
  notificationStatusText=!s.enabled?'Detección desactivada':!s.allowed?'Falta acceso a notificaciones en Android':!s.connected?'Permiso activo; esperando conexión del servicio':'Permiso y servicio activos';
+ if(s.recognized)notificationStatusText+=' · Reconocidos: '+s.recognized;
  if(s.enabled&&s.time)notificationStatusText+=' · Último aviso: '+s.source+' · '+(reasons[s.reason]||'Sin clasificación')+' · '+new Date(s.time).toLocaleString();}
  }catch(e){notificationStatusText='No se pudo consultar el estado';}finally{notificationRefreshing=false;}
  for(const el of document.querySelectorAll('[data-notice-count]'))el.textContent='Revisar movimientos detectados'+(notificationCount?' ('+notificationCount+')':'');

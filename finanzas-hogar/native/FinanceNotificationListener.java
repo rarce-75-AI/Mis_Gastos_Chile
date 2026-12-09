@@ -61,6 +61,8 @@ public class FinanceNotificationListener extends NotificationListenerService {
   String merchant=merchantMatch.find()?(merchantMatch.group(1)!=null?merchantMatch.group(1):merchantMatch.group(2)).trim().replaceFirst("(?i)\\s+(?:por\\s*$|(?:por\\s+)?CLP\\s*\\d.*|con\\s+(?:(?:tu|la)\\s+)?(?:tarjeta|débito|crédito|debito|credito).*|el\\s+\\d{1,2}[/.-]\\d.*)","").trim():"";
   if(merchant.isEmpty() && source.endsWith("Wallet")){CharSequence titleValue=b.getCharSequence(Notification.EXTRA_TITLE);String title=titleValue==null?"":titleValue.toString().trim();if(!title.isEmpty()&&!title.matches("(?i).*(CLP|\\$|compra|pago|wallet).*"))merchant=title.substring(0,Math.min(60,title.length()));}
   if(merchant.matches(".*\\d{5,}.*"))merchant="";
+  String paymentMethod=t.matches("(?s).*\\bdebito\\b.*")?"Débito":
+      t.matches("(?s).*\\bcredito\\b.*")?"Crédito":card.isEmpty()?"":"Tarjeta";
   synchronized(FinanceNotificationListener.class){try{
    JSONArray q=new JSONArray(p.getString("queue","[]"));
    String id=UUID.nameUUIDFromBytes((pkg+"|"+n.getKey()+"|"+n.getPostTime()+"|"+amount).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
@@ -85,7 +87,7 @@ public class FinanceNotificationListener extends NotificationListenerService {
    }
    JSONObject item=new JSONObject().put("id",id).put("source",source).put("amount",amount)
        .put("type",type).put("time",n.getPostTime()).put("transfer",transfer)
-       .put("card",card).put("merchant",merchant);
+       .put("card",card).put("merchant",merchant).put("paymentMethod",paymentMethod);
    if(matches==1){
     match.put("paired",true);
     recent.put(new JSONObject(item.toString()).put("paired",true));
@@ -96,7 +98,7 @@ public class FinanceNotificationListener extends NotificationListenerService {
    if(q.length()>=500){status(p,"bandeja_llena",source);return;}
    q.put(item);
    recent.put(item);
-   if(p.edit().putString("queue",q.toString()).putString("recentNotices",recent.toString()).commit()){
+   if(p.edit().putString("queue",q.toString()).putString("recentNotices",recent.toString()).putLong("recognized",p.getLong("recognized",0)+1).commit()){
     status(p,"detectada",source);
     if(alert)FinanceAlerts.show(this,id,amount,type,merchant,source);
    }else status(p,"error_guardado",source);
