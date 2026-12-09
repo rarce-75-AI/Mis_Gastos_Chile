@@ -6,13 +6,27 @@ import java.util.*;
 import java.util.regex.*;
 import org.json.*;
 public class FinanceNotificationListener extends NotificationListenerService {
+ private static final long RECOVERY_MS = 24L * 60 * 60 * 1000;
+
  static void status(SharedPreferences p,String reason,String source){
   p.edit().putString("lastReason",reason).putString("lastSource",source).putLong("lastTime",System.currentTimeMillis()).apply();
  }
- @Override public void onListenerConnected(){super.onListenerConnected();getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",true).apply();}
+ @Override public void onListenerConnected(){
+  super.onListenerConnected();
+  getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",true).apply();
+  StatusBarNotification[] active=getActiveNotifications();
+  if(active==null)return;
+  Arrays.sort(active,Comparator.comparingLong(StatusBarNotification::getPostTime));
+  long earliest=System.currentTimeMillis()-RECOVERY_MS;
+  for(StatusBarNotification notice:active)if(notice.getPostTime()>=earliest)process(notice,false);
+ }
  @Override public void onListenerDisconnected(){getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",false).apply();super.onListenerDisconnected();}
  @Override public void onDestroy(){getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",false).apply();super.onDestroy();}
  @Override public void onNotificationPosted(StatusBarNotification n){
+  process(n,true);
+ }
+ private void process(StatusBarNotification n,boolean alert){
+  if((n.getNotification().flags&Notification.FLAG_GROUP_SUMMARY)!=0)return;
   SharedPreferences p=getSharedPreferences("finance_notifications",0);
   if(!p.getBoolean("enabled",true))return;
   String pkg=n.getPackageName(),source;
@@ -29,9 +43,9 @@ public class FinanceNotificationListener extends NotificationListenerService {
    case "cl.bancofalabella": case "cl.bancofalabella.app": case "cl.bancofalabella.bancofalabella": case "com.bancofalabella.cl": source="Banco Falabella";break;
    default: if(pkg.toLowerCase(Locale.ROOT).contains("bancofalabella"))source="Banco Falabella";else return;
   }
-  android.os.Bundle b=n.getNotification().extras;if(b==null)return;
+  android.os.Bundle b=n.getNotification().extras;if(b==null){status(p,"sin_texto",source);return;}
   LinkedHashSet<String> texts=new LinkedHashSet<>();
-  for(String key:new String[]{Notification.EXTRA_TITLE,Notification.EXTRA_BIG_TEXT,Notification.EXTRA_TEXT,Notification.EXTRA_SUMMARY_TEXT}){
+  for(String key:new String[]{Notification.EXTRA_TITLE,Notification.EXTRA_TITLE_BIG,Notification.EXTRA_BIG_TEXT,Notification.EXTRA_TEXT,Notification.EXTRA_SUMMARY_TEXT}){
    CharSequence value=b.getCharSequence(key);if(value!=null&&!value.toString().trim().isEmpty())texts.add(value.toString());
   }
   CharSequence[] lines=b.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
@@ -43,18 +57,49 @@ public class FinanceNotificationListener extends NotificationListenerService {
   long amount=parsed.amount;String type=parsed.type;boolean transfer=parsed.transfer;
   Matcher cardMatch=Pattern.compile("(?:terminad[ao]s?\\s+en|\\*{2,}|x{2,})\\s*(\\d{4})(?!\\d)").matcher(t);
   String card=cardMatch.find()?cardMatch.group(1):"";
-  Matcher merchantMatch=Pattern.compile("(?:compra en|pago en|pagaste en|comercio:)\\s+([^\\n$]{2,60})",Pattern.CASE_INSENSITIVE).matcher(raw);
-  String merchant=merchantMatch.find()?merchantMatch.group(1).trim().replaceAll("(?i)\\s+por\\s*$",""):"";
-  if(merchant.isEmpty() && source.equals("Google Wallet")){String title=b.getString(Notification.EXTRA_TITLE,""); if(!title.isEmpty()&&!title.matches("(?i).*(CLP|\\$|compra|pago).*"))merchant=title.trim().substring(0,Math.min(60,title.trim().length()));}
+  Matcher merchantMatch=Pattern.compile("(?:compraste|pagaste|compra(?: realizada)?|pago(?: aprobado)?)(?:\\s+por)?\\s+(?:(?:CLP\\s*\\$?|\\$)\\s*[\\d.,]+\\s+)?en\\s+([^\\n$]{2,80})|comercio\\s*:\\s*([^\\n$]{2,80})",Pattern.CASE_INSENSITIVE).matcher(raw);
+  String merchant=merchantMatch.find()?(merchantMatch.group(1)!=null?merchantMatch.group(1):merchantMatch.group(2)).trim().replaceFirst("(?i)\\s+(?:por\\s*$|(?:por\\s+)?CLP\\s*\\d.*|con\\s+(?:(?:tu|la)\\s+)?(?:tarjeta|débito|crédito|debito|credito).*|el\\s+\\d{1,2}[/.-]\\d.*)","").trim():"";
+  if(merchant.isEmpty() && source.endsWith("Wallet")){CharSequence titleValue=b.getCharSequence(Notification.EXTRA_TITLE);String title=titleValue==null?"":titleValue.toString().trim();if(!title.isEmpty()&&!title.matches("(?i).*(CLP|\\$|compra|pago|wallet).*"))merchant=title.substring(0,Math.min(60,title.length()));}
   if(merchant.matches(".*\\d{5,}.*"))merchant="";
   synchronized(FinanceNotificationListener.class){try{
    JSONArray q=new JSONArray(p.getString("queue","[]"));
    String id=UUID.nameUUIDFromBytes((pkg+"|"+n.getKey()+"|"+n.getPostTime()+"|"+amount).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+   JSONArray history=new JSONArray(p.getString("recentNotices","[]"));
+   JSONArray recent=new JSONArray();
+   long earliest=System.currentTimeMillis()-RECOVERY_MS;
    for(int i=0;i<q.length();i++)if(id.equals(q.getJSONObject(i).optString("id")))return;
-   for(int i=0;i<q.length();i++){JSONObject old=q.getJSONObject(i);String os=old.optString("source");if(!source.equals(os)&&(source.equals("Google Wallet")||os.equals("Google Wallet")||source.equals("Samsung Wallet")||os.equals("Samsung Wallet"))&&amount==old.optLong("amount")&&type.equals(old.optString("type"))&&!transfer&&!old.optBoolean("transfer")&&Math.abs(n.getPostTime()-old.optLong("time"))<=90000&&(!card.isEmpty()&&card.equals(old.optString("card"))||!merchant.isEmpty()&&merchant.equalsIgnoreCase(old.optString("merchant")))){if(old.optString("merchant").isEmpty())old.put("merchant",merchant);if(p.edit().putString("queue",q.toString()).commit())FinanceAlerts.show(this,old.optString("id"),amount,type,old.optString("merchant"),source);return;}}
+   JSONObject match=null;
+   int matches=0;
+   for(int i=0;i<history.length();i++){
+    JSONObject old=history.getJSONObject(i);
+    if(old.optLong("time")<earliest)continue;
+    if(id.equals(old.optString("id")))return;
+    recent.put(old);
+    if(!old.optBoolean("paired")&&FinanceNoticeParser.samePurchase(
+        source,old.optString("source"),amount,old.optLong("amount"),type,old.optString("type"),
+        transfer,old.optBoolean("transfer"),n.getPostTime()-old.optLong("time"),
+        card,old.optString("card"),merchant,old.optString("merchant"))){
+     matches++;
+     match=old;
+    }
+   }
+   JSONObject item=new JSONObject().put("id",id).put("source",source).put("amount",amount)
+       .put("type",type).put("time",n.getPostTime()).put("transfer",transfer)
+       .put("card",card).put("merchant",merchant);
+   if(matches==1){
+    match.put("paired",true);
+    recent.put(new JSONObject(item.toString()).put("paired",true));
+    if(p.edit().putString("recentNotices",recent.toString()).commit())status(p,"duplicada",source);
+    else status(p,"error_guardado",source);
+    return;
+   }
    if(q.length()>=500){status(p,"bandeja_llena",source);return;}
-   q.put(new JSONObject().put("id",id).put("source",source).put("amount",amount).put("type",type).put("time",n.getPostTime()).put("transfer",transfer).put("card",card).put("merchant",merchant));
-   if(p.edit().putString("queue",q.toString()).commit()){status(p,"detectada",source);FinanceAlerts.show(this,id,amount,type,merchant,source);}else status(p,"error_guardado",source);
+   q.put(item);
+   recent.put(item);
+   if(p.edit().putString("queue",q.toString()).putString("recentNotices",recent.toString()).commit()){
+    status(p,"detectada",source);
+    if(alert)FinanceAlerts.show(this,id,amount,type,merchant,source);
+   }else status(p,"error_guardado",source);
   }catch(Exception ignored){status(p,"error_guardado",source);}}
  }
 }

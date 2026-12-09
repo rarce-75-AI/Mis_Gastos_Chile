@@ -26,6 +26,25 @@ public class FinanceNoticeParserTest {
   expect("Compra CLP $1.234.567,00","detectada",1234567);
   expect("Compra CLP 1,234,567","detectada",1234567);
   expect("Compra CLP 4,99","sin_monto",0);
-  System.out.println("FinanceNoticeParser: 24 checks passed");
+  long sum=0;
+  int count=0;
+  long[] amounts={23180,7960,4990};
+  String[] merchants={"Comercial de prueba","Ferretería de prueba","Farmacia de prueba"};
+  for(int i=0;i<amounts.length;i++){
+   long amount=amounts[i];
+   String merchant=merchants[i];
+   FinanceNoticeParser.Result bank=FinanceNoticeParser.parse(
+       "Compra en "+merchant+" $"+String.format(java.util.Locale.GERMANY,"%,d",amount),"Banco Falabella");
+   FinanceNoticeParser.Result wallet=FinanceNoticeParser.parse(
+       merchant+"\nCLP "+String.format(java.util.Locale.US,"%,d",amount)+" con débito","Google Wallet");
+   if(!bank.reason.equals("detectada")||!wallet.reason.equals("detectada"))throw new AssertionError("Aviso rechazado");
+   if(!FinanceNoticeParser.samePurchase("Banco Falabella","Google Wallet",bank.amount,wallet.amount,
+       bank.type,wallet.type,bank.transfer,wallet.transfer,30000,"","",merchant,merchant))
+    throw new AssertionError("Par Banco/Wallet no reconocido");
+   sum+=bank.amount;
+   count++;
+  }
+  if(count!=3||sum!=36130)throw new AssertionError("Total incorrecto: "+count+" / "+sum);
+  System.out.println("FinanceNoticeParser: montos y coincidencias Banco/Wallet verificados");
  }
 }

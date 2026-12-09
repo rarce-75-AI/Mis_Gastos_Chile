@@ -8,6 +8,18 @@ public final class FinanceNoticeParser {
   public final String reason,type; public final long amount; public final boolean transfer;
   Result(String r,String t,long a,boolean f){reason=r;type=t;amount=a;transfer=f;}
  }
+ static boolean samePurchase(String source,String otherSource,long amount,long otherAmount,
+     String type,String otherType,boolean transfer,boolean otherTransfer,long elapsed,
+     String card,String otherCard,String merchant,String otherMerchant){
+  if(source.endsWith("Wallet")==otherSource.endsWith("Wallet")||amount!=otherAmount
+      ||!type.equals("expense")||!type.equals(otherType)||transfer||otherTransfer
+      ||Math.abs(elapsed)>120000)return false;
+  if(!card.isEmpty()&&!otherCard.isEmpty()&&!card.equals(otherCard))return false;
+  String name=normalize(merchant).replaceAll("[^a-z0-9]+"," ").trim();
+  String otherName=normalize(otherMerchant).replaceAll("[^a-z0-9]+"," ").trim();
+  if(!name.isEmpty()&&!otherName.isEmpty())return name.equals(otherName);
+  return !card.isEmpty()&&card.equals(otherCard);
+ }
  static Result reject(String r){return new Result(r,"",0,false);}
  public static Result parse(String raw,String source){
   String t=normalize(raw);
