@@ -1,0 +1,8 @@
+# V100 — candidata de fiabilidad de avisos bancarios
+
+Base exacta: 381178bfa0fb05f6d266b6d2972e1064e944c8e0 (1.2.100, Alpha).
+No modifica versionCode, firma, datos existentes ni flujo de publicación. El servicio solicita reconexión solo con acceso concedido y detección habilitada, con intervalo mínimo de 60 s; Android conserva el control. Se usa estado de conexión en memoria, no una preferencia posiblemente obsoleta. Se guarda la hora de nuevas transacciones detectadas; coincidencias antiguas o manuales y posibles avisos duplicados cercanos siguen pendientes, no se eliminan. Un fallo de almacenamiento o confirmación no detiene el siguiente aviso, y los contadores explican pendientes por comercio, coincidencia o error.
+
+Pruebas locales: node tests/notification-regression.cjs (sin dependencias); parser Java original no modificado. Las notificaciones que no incluyen comercio siguen en revisión; el parser conserva su filtro de códigos/credenciales, se requieren ejemplos reales anonimizados para revisar formatos nuevos. No se puede recuperar una notificación eliminada antes de que Android la entregue. No hay instalación Android ni firma/compilación en esta fase.
+
+Aceptación en dispositivo: confirmar permiso y detección, cerrar aplicación normalmente, recibir avisos reales de Banco Falabella y Wallet, abrir app y verificar importe/comercio/fecha, repetir con teléfono bloqueado y tras reiniciar/actualizar. Dos avisos de una compra deben producir un gasto, dos compras legítimas separadas deben producir dos. Revisar posibles duplicados, errores y datos existentes. No desinstalar ni borrar almacenamiento; exportar respaldo antes de actualizar.

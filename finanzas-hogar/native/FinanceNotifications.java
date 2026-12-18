@@ -7,14 +7,13 @@ import org.json.*;
 @CapacitorPlugin(name="FinanceNotifications")
 public class FinanceNotifications extends Plugin {
  @PluginMethod public void configure(PluginCall call){
-  getContext().getSharedPreferences("finance_notifications",0).edit().putBoolean("enabled",Boolean.TRUE.equals(call.getBoolean("enabled",false))).apply();call.resolve();
+  boolean enabled=Boolean.TRUE.equals(call.getBoolean("enabled",false));getContext().getSharedPreferences("finance_notifications",0).edit().putBoolean("enabled",enabled).apply();if(enabled)FinanceNotificationListener.ensureConnection(getContext());call.resolve();
  }
  @PluginMethod public void status(PluginCall call){
   SharedPreferences p=getContext().getSharedPreferences("finance_notifications",0);
-  String listeners=Settings.Secure.getString(getContext().getContentResolver(),"enabled_notification_listeners");
-  boolean allowed=false;
-  if(listeners!=null)for(String item:listeners.split(":")){ComponentName c=ComponentName.unflattenFromString(item);if(c!=null&&c.getPackageName().equals(getContext().getPackageName())&&c.getClassName().equals(FinanceNotificationListener.class.getName()))allowed=true;}
-  JSObject out=new JSObject();out.put("enabled",p.getBoolean("enabled",true));out.put("allowed",allowed);out.put("alerts",getContext().getSystemService(android.app.NotificationManager.class).areNotificationsEnabled());out.put("connected",allowed&&p.getBoolean("connected",false));out.put("reason",p.getString("lastReason",""));out.put("source",p.getString("lastSource",""));out.put("time",p.getLong("lastTime",0));out.put("recognized",p.getLong("recognized",0));call.resolve(out);
+  boolean allowed=FinanceNotificationListener.hasAccess(getContext());
+  if(allowed)FinanceNotificationListener.ensureConnection(getContext());
+  JSObject out=new JSObject();out.put("enabled",p.getBoolean("enabled",true));out.put("allowed",allowed);out.put("alerts",getContext().getSystemService(android.app.NotificationManager.class).areNotificationsEnabled());out.put("connected",allowed&&FinanceNotificationListener.isConnected());out.put("reason",p.getString("lastReason",""));out.put("source",p.getString("lastSource",""));out.put("time",p.getLong("lastTime",0));out.put("recognized",p.getLong("recognized",0));call.resolve(out);
  }
  @PluginMethod public void takeLaunch(PluginCall call){JSObject out=new JSObject();Intent intent=getActivity().getIntent();String id=intent.getStringExtra("finance_notice_id");out.put("id",id==null?"":id);intent.removeExtra("finance_notice_id");call.resolve(out);}
  @PluginMethod public void openSettings(PluginCall call){getActivity().startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));call.resolve();}

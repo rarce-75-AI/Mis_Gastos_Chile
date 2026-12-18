@@ -1021,7 +1021,7 @@ async function notificationAccept(i){
  if(!existing&&db.items.some(y=>y.amount===x.amount&&y.date===date&&y.type===type)&&!confirm('Ya existe un movimiento del mismo monto y fecha. ¿Registrar igualmente?'))return;
  notificationSaving=true;const saveButton=$('notifySave');if(saveButton)saveButton.disabled=true;
  try{
-  const item={...(existing||{}),id:key,type,amount:x.amount,date,due:'',scope,category,note,payments:existing?.payments||[],merchant:x.merchant||'',bankSource:x.source,paymentMethod:x.paymentMethod||''};
+  const item={...(existing||{}),id:key,type,amount:x.amount,date,due:'',scope,category,note,payments:existing?.payments||[],merchant:x.merchant||'',bankSource:x.source,notificationTime:x.time,paymentMethod:x.paymentMethod||''};
   persistNotificationChange(()=>{if(existing)db.items[db.items.indexOf(existing)]=item;else db.items.push(item);
     if(learn&&x.merchant){db.smartRules=(db.smartRules||[]).filter(r=>r.key!==smartKey(x.merchant,x.type));db.smartRules.push({key:smartKey(x.merchant,x.type),category,scope});}});
   let warning='';
@@ -1036,38 +1036,54 @@ let notificationCount=0,notificationStatusText='Comprobando acceso…',notificat
 function financeMerchantKey(value){
  return captureNormalize(String(value||'')).replace(/[^a-z0-9]+/g,' ').trim();
 }
+// Manual records and older versions have no reliable time: leave possible
+// matches visible for confirmation. Do not discard them as actual duplicates.
+function possibleNoticeDuplicate(item,notice,name,date){
+ if(item.type!=='expense'||item.amount!==notice.amount||item.date!==date||
+    financeMerchantKey(item.merchant||item.note)!==name)return false;
+ if(!Number.isSafeInteger(item.notificationTime)||item.notificationTime<=0)return true;
+ return Math.abs(notice.time-item.notificationTime)<=120000;
+}
 async function recordRecognizedPurchases(bridge,items,reviewId){
+ const result={saved:0,withoutMerchant:0,possibleDuplicate:0,invalid:0,errors:0,manualReview:0};
  for(const notice of items){
-  if(notificationSaving||activeNotificationReview())break;
-  if(notice.type!=='expense'||notice.transfer||!notice.merchant||notice.id===reviewId)continue;
-  const key='notification-'+notice.id;
-  const date=iso(new Date(notice.time));
-  if(!db.items.some(item=>item.id===key)){
-   const name=financeMerchantKey(notice.merchant);
-   const known=db.items.some(item=>item.type==='expense'&&item.amount===notice.amount&&item.date===date&&
-     financeMerchantKey(item.merchant||item.note)===name);
-   if(known)continue;
-   const rule=smartRule(notice);
-   const scope=rule&&['personal','business',...financeBusinesses().map(b=>b.id)].includes(rule.scope)?rule.scope:'personal';
-   const item={id:key,type:'expense',amount:notice.amount,date,due:'',scope,category:rule?.category||notificationCategory(notice.merchant),
-    note:notice.merchant,merchant:notice.merchant,bankSource:notice.source,paymentMethod:notice.paymentMethod||'',payments:[]};
-   persistNotificationChange(()=>db.items.push(item));
-   render();
-  }
-  if(notificationSaving||activeNotificationReview())break;
-  const stored=JSON.parse(localStorage.getItem(KEY)||'{}');
-  if(!stored.items?.some(item=>item.id===key))continue;
-  await bridge.acknowledge({id:notice.id});
-  notificationCount=Math.max(0,notificationCount-1);
+   if(notificationSaving||activeNotificationReview())break;
+   if(notice.type!=='expense'||notice.transfer||notice.id===reviewId){result.manualReview++;continue;}
+   if(!notice.merchant||!financeMerchantKey(notice.merchant)){result.withoutMerchant++;continue;}
+   if(!notice.id||!Number.isSafeInteger(notice.amount)||notice.amount<=0||!Number.isSafeInteger(notice.time)||notice.time<=0||!Number.isFinite(new Date(notice.time).getTime())){result.invalid++;continue;}
+   try{
+    const key='notification-'+notice.id,date=iso(new Date(notice.time));
+    if(!db.items.some(item=>item.id===key)){
+     const name=financeMerchantKey(notice.merchant);
+     if(db.items.some(item=>possibleNoticeDuplicate(item,notice,name,date))){result.possibleDuplicate++;continue;}
+     const rule=smartRule(notice);
+     const scope=rule&&['personal','business',...financeBusinesses().map(b=>b.id)].includes(rule.scope)?rule.scope:'personal';
+     const item={id:key,type:'expense',amount:notice.amount,date,due:'',scope,category:rule?.category||notificationCategory(notice.merchant),
+      note:notice.merchant,merchant:notice.merchant,bankSource:notice.source,notificationTime:notice.time,paymentMethod:notice.paymentMethod||'',payments:[]};
+     persistNotificationChange(()=>db.items.push(item));
+     result.saved++;
+     render();
+    }
+    if(notificationSaving||activeNotificationReview())break;
+    const stored=JSON.parse(localStorage.getItem(KEY)||'{}');
+    if(!stored.items?.some(item=>item.id===key)){result.errors++;continue;}
+    await bridge.acknowledge({id:notice.id});
+    notificationCount=Math.max(0,notificationCount-1);
+   }catch(error){result.errors++;/* Continue with the next pending item. */}
  }
+ return result;
 }
 async function notificationRefresh(){
  if(notificationRefreshing||notificationSaving)return;notificationRefreshing=true;
  try{const b=notificationBridge();if(!b){notificationStatusText='No disponible en esta instalación';notificationCount=0;}
- else{const s=await b.status(),r=await b.pending();notificationCount=(r.items||[]).length;noticeEnabled=s.enabled;noticeAllowed=s.allowed;noticeAlerts=s.alerts;const launch=await b.takeLaunch();await recordRecognizedPurchases(b,r.items||[],launch?.id);if(launch?.id&&!activeNotificationReview()&&!notificationSaving){notificationRows=r.items||[];const i=notificationRows.findIndex(x=>x.id===launch.id);if(i>=0)notificationReview(i);}
+ else{const s=await b.status(),r=await b.pending();notificationCount=(r.items||[]).length;noticeEnabled=s.enabled;noticeAllowed=s.allowed;noticeAlerts=s.alerts;const launch=await b.takeLaunch();const result=s.enabled&&s.allowed?await recordRecognizedPurchases(b,r.items||[],launch?.id):null;if(launch?.id&&!activeNotificationReview()&&!notificationSaving){notificationRows=r.items||[];const i=notificationRows.findIndex(x=>x.id===launch.id);if(i>=0)notificationReview(i);}
  const reasons={detectada:'Compra o movimiento detectado',duplicada:'Segundo aviso de la misma compra',sin_texto:'Aviso sin texto disponible',excluida:'Aviso excluido por seguridad',sin_operacion:'Aviso sin operación reconocida',direccion_incierta:'Dirección de transferencia incierta',sin_monto:'No se encontró monto CLP',montos_ambiguos:'Varios montos, revisión necesaria',monto_invalido:'Monto inválido',bandeja_llena:'Bandeja llena',error_guardado:'Error de almacenamiento'};
  notificationStatusText=!s.enabled?'Detección desactivada':!s.allowed?'Falta acceso a notificaciones en Android':!s.connected?'Permiso activo; esperando conexión del servicio':'Permiso y servicio activos';
- if(s.recognized)notificationStatusText+=' · Reconocidos: '+s.recognized;
+ if(s.recognized)notificationStatusText+=' · Avisos reconocidos: '+s.recognized;
+  if(result?.withoutMerchant)notificationStatusText+=' · Sin comercio: '+result.withoutMerchant;
+  if(result?.possibleDuplicate)notificationStatusText+=' · Posibles duplicados por revisar: '+result.possibleDuplicate;
+  if(result?.invalid)notificationStatusText+=' · Avisos inválidos: '+result.invalid;
+  if(result?.errors)notificationStatusText+=' · Errores de registro o conciliación: '+result.errors;
  if(s.enabled&&s.time)notificationStatusText+=' · Último aviso: '+s.source+' · '+(reasons[s.reason]||'Sin clasificación')+' · '+new Date(s.time).toLocaleString();}
  }catch(e){notificationStatusText='No se pudo completar la detección o el guardado. Revisa los movimientos pendientes.';}finally{notificationRefreshing=false;}
  for(const el of document.querySelectorAll('[data-notice-count]'))el.textContent='Revisar movimientos detectados'+(notificationCount?' ('+notificationCount+')':'');

@@ -2,26 +2,54 @@ package cl.rarce.finanzashogar;
 import android.service.notification.*;
 import android.app.Notification;
 import android.content.SharedPreferences;
+import android.content.Context;
+import android.content.ComponentName;
+import android.os.Build;
+import android.os.SystemClock;
+import android.provider.Settings;
 import java.util.*;
 import java.util.regex.*;
 import org.json.*;
 public class FinanceNotificationListener extends NotificationListenerService {
  private static final long RECOVERY_MS = 24L * 60 * 60 * 1000;
+ private static final long REBIND_INTERVAL_MS = 60_000L;
+ // Service and bridge share a process; persisted connected state can be stale.
+ private static volatile boolean connectedNow = false;
+ private static long lastRebindAt = -REBIND_INTERVAL_MS;
+ static boolean isConnected(){return connectedNow;}
+ static boolean hasAccess(Context context){
+  String listeners=Settings.Secure.getString(context.getContentResolver(),"enabled_notification_listeners");
+  if(listeners==null)return false;
+  ComponentName expected=new ComponentName(context,FinanceNotificationListener.class);
+  for(String item:listeners.split(":"))if(expected.equals(ComponentName.unflattenFromString(item)))return true;
+  return false;
+ }
+ static synchronized void ensureConnection(Context context){
+  SharedPreferences p=context.getSharedPreferences("finance_notifications",0);
+  if(Build.VERSION.SDK_INT<24||connectedNow||!p.getBoolean("enabled",true)||!hasAccess(context))return;
+  long now=SystemClock.elapsedRealtime();
+  if(now-lastRebindAt<REBIND_INTERVAL_MS)return;
+  lastRebindAt=now;
+  try{requestRebind(new ComponentName(context,FinanceNotificationListener.class));}
+  catch(SecurityException e){/* Access may have been revoked between check and request. */}
+ }
 
  static void status(SharedPreferences p,String reason,String source){
   p.edit().putString("lastReason",reason).putString("lastSource",source).putLong("lastTime",System.currentTimeMillis()).apply();
  }
  @Override public void onListenerConnected(){
   super.onListenerConnected();
+  connectedNow=true;
   getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",true).apply();
-  StatusBarNotification[] active=getActiveNotifications();
+  StatusBarNotification[] active;
+  try{active=getActiveNotifications();}catch(SecurityException e){return;}
   if(active==null)return;
   Arrays.sort(active,Comparator.comparingLong(StatusBarNotification::getPostTime));
   long earliest=System.currentTimeMillis()-RECOVERY_MS;
   for(StatusBarNotification notice:active)if(notice.getPostTime()>=earliest)process(notice,false);
  }
- @Override public void onListenerDisconnected(){getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",false).apply();super.onListenerDisconnected();}
- @Override public void onDestroy(){getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",false).apply();super.onDestroy();}
+ @Override public void onListenerDisconnected(){connectedNow=false;getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",false).apply();super.onListenerDisconnected();ensureConnection(this);}
+ @Override public void onDestroy(){connectedNow=false;getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",false).apply();super.onDestroy();}
  @Override public void onNotificationPosted(StatusBarNotification n){
   process(n,true);
  }

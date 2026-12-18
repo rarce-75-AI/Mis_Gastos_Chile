@@ -35,6 +35,7 @@ jobs:
           npm install
           npx esbuild src/statement-xlsx-entry.js --bundle --platform=browser --format=iife --minify --outfile=www/statement-xlsx.js
           node tests/smoke.cjs
+          node tests/notification-regression.cjs
           mkdir -p /tmp/finance-notice-tests
           javac -d /tmp/finance-notice-tests native/FinanceNoticeParser.java tests/FinanceNoticeParserTest.java
           java -cp /tmp/finance-notice-tests cl.rarce.finanzashogar.FinanceNoticeParserTest
