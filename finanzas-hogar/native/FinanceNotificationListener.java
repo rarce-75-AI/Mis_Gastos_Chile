@@ -15,8 +15,15 @@ public class FinanceNotificationListener extends NotificationListenerService {
  private static final long REBIND_INTERVAL_MS = 60_000L;
  // Service and bridge share a process; persisted connected state can be stale.
  private static volatile boolean connectedNow = false;
+ // Session-only timestamps. Never store unrelated app/package names or notification text.
+ private static volatile long connectedAt=0, lastCallbackAt=0, lastFinancialCallbackAt=0;
+ private static volatile String lastFinancialSource="";
  private static long lastRebindAt = -REBIND_INTERVAL_MS;
  static boolean isConnected(){return connectedNow;}
+ static long connectedAt(){return connectedAt;}
+ static long lastCallbackAt(){return lastCallbackAt;}
+ static long lastFinancialCallbackAt(){return lastFinancialCallbackAt;}
+ static String lastFinancialSource(){return lastFinancialSource;}
  static boolean hasAccess(Context context){
   String listeners=Settings.Secure.getString(context.getContentResolver(),"enabled_notification_listeners");
   if(listeners==null)return false;
@@ -39,6 +46,8 @@ public class FinanceNotificationListener extends NotificationListenerService {
  }
  @Override public void onListenerConnected(){
   super.onListenerConnected();
+  connectedAt=System.currentTimeMillis();
+  lastCallbackAt=0;lastFinancialCallbackAt=0;lastFinancialSource="";
   connectedNow=true;
   getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",true).apply();
   StatusBarNotification[] active;
@@ -51,6 +60,7 @@ public class FinanceNotificationListener extends NotificationListenerService {
  @Override public void onListenerDisconnected(){connectedNow=false;getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",false).apply();super.onListenerDisconnected();ensureConnection(this);}
  @Override public void onDestroy(){connectedNow=false;getSharedPreferences("finance_notifications",0).edit().putBoolean("connected",false).apply();super.onDestroy();}
  @Override public void onNotificationPosted(StatusBarNotification n){
+  lastCallbackAt=System.currentTimeMillis();
   process(n,true);
  }
  private void process(StatusBarNotification n,boolean alert){
@@ -71,6 +81,7 @@ public class FinanceNotificationListener extends NotificationListenerService {
    case "cl.bancofalabella": case "cl.bancofalabella.app": case "cl.bancofalabella.bancofalabella": case "com.bancofalabella.cl": source="Banco Falabella";break;
    default: if(pkg.toLowerCase(Locale.ROOT).contains("bancofalabella"))source="Banco Falabella";else return;
   }
+  if(alert){lastFinancialSource=source;lastFinancialCallbackAt=System.currentTimeMillis();}
   android.os.Bundle b=n.getNotification().extras;if(b==null){status(p,"sin_texto",source);return;}
   LinkedHashSet<String> texts=new LinkedHashSet<>();
   for(String key:new String[]{Notification.EXTRA_TITLE,Notification.EXTRA_TITLE_BIG,Notification.EXTRA_BIG_TEXT,Notification.EXTRA_TEXT,Notification.EXTRA_SUMMARY_TEXT}){

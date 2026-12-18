@@ -1084,6 +1084,12 @@ async function notificationRefresh(){
   if(result?.possibleDuplicate)notificationStatusText+=' · Posibles duplicados por revisar: '+result.possibleDuplicate;
   if(result?.invalid)notificationStatusText+=' · Avisos inválidos: '+result.invalid;
   if(result?.errors)notificationStatusText+=' · Errores de registro o conciliación: '+result.errors;
+  if(s.enabled&&s.allowed&&s.connected){
+   const formatTime=value=>new Date(value).toLocaleString();
+   if(s.connectedAt)notificationStatusText+=' · Conectado desde: '+formatTime(s.connectedAt);
+   notificationStatusText+=s.lastCallbackAt?' · Última señal de Android: '+formatTime(s.lastCallbackAt):' · Sin nuevas señales de Android en esta conexión';
+   notificationStatusText+=s.lastFinancialCallbackAt?' · Último aviso financiero recibido: '+s.lastFinancialSource+' · '+formatTime(s.lastFinancialCallbackAt):' · Sin nuevos avisos financieros compatibles en esta conexión';
+  }
  if(s.enabled&&s.time)notificationStatusText+=' · Último aviso: '+s.source+' · '+(reasons[s.reason]||'Sin clasificación')+' · '+new Date(s.time).toLocaleString();}
  }catch(e){notificationStatusText='No se pudo completar la detección o el guardado. Revisa los movimientos pendientes.';}finally{notificationRefreshing=false;}
  for(const el of document.querySelectorAll('[data-notice-count]'))el.textContent='Revisar movimientos detectados'+(notificationCount?' ('+notificationCount+')':'');
